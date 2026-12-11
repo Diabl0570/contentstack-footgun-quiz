@@ -28,6 +28,13 @@ describe("quiz content", () => {
     }
   })
 
+  it("gives every source of a question a distinct page and quote", () => {
+    for (const question of quiz.questions) {
+      const keys = question.sources.map((source) => `${source.url} ${source.quote}`)
+      assert.strictEqual(new Set(keys).size, keys.length, question.id)
+    }
+  })
+
   it("rejects content with a duplicate id, a missing topic or a bad answer", () => {
     const first = raw.questions[0]!
     assert.isTrue(Result.isFailure(decode({ ...raw, questions: [first, first] })))
