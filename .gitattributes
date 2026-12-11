@@ -1,0 +1,3 @@
+# Vendored upstream sources: kept for reading, left out of language stats and diffs.
+repos/** linguist-vendored
+repos/** -diff
