@@ -1,0 +1,480 @@
+{
+  "categories": [
+    {
+      "id": "documented",
+      "title": "By the docs",
+      "description": "Behaviour that the Contentstack documentation describes. Every answer links to the page that says so."
+    },
+    {
+      "id": "field-notes",
+      "title": "Field notes",
+      "description": "Behaviour we saw on a real stack, and limits of our own preview tool. The docs do not describe it, or describe it differently."
+    }
+  ],
+  "topics": [
+    "Locales and fallback",
+    "Publishing",
+    "Releases",
+    "APIs and limits"
+  ],
+  "questions": [
+    {
+      "id": "child-locale-keeps-its-copy",
+      "category": "documented",
+      "topic": 0,
+      "kind": "docs",
+      "title": "Per-locale published copies",
+      "prompt": "The `nl-nl` homepage hero already has its own published copy. Today you publish a newer version of the hero to `nl` only. What does the Delivery API serve for `nl-nl` with `include_fallback=true`?",
+      "options": [
+        "The new `nl` version. Fallback is a live mirror of the parent locale.",
+        "The old `nl-nl` copy. The publish to `nl` does not touch it.",
+        "A field-by-field merge of both versions, to keep everyone happy.",
+        "The new version, but only after `nl` phones `nl-nl` to tell it."
+      ],
+      "answer": 1,
+      "explain": "Publishing writes one version of one entry to one locale and environment. Once `nl-nl` has its own published copy, the Delivery API serves that copy, with or without `include_fallback=true`. A later publish to `nl` does not change it.",
+      "note": "The docs state the one-locale rule. That a later publish to the parent locale leaves the child copy unchanged follows from it, and we also saw it on our test stack.",
+      "sources": [
+        {
+          "label": "Why am I getting en-us content? Locale fallback explained",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#why-it-happens",
+          "quote": "The Content Delivery API (CDA) now has a real de-de document for that entry, and it holds English text. Your request for de-de returns it, with or without fallback flags."
+        },
+        {
+          "label": "Why am I getting en-us content? (Key takeaways)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#key-takeaways",
+          "quote": "include_fallback=true and fallback_locale: true only matter when an entry is not published in the requested locale."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#why-it-happens",
+          "quote": "Publishing writes one version of one entry to one (locale, environment, branch) combination."
+        }
+      ]
+    },
+    {
+      "id": "fallback-chain",
+      "category": "documented",
+      "topic": 0,
+      "kind": "docs-and-observed",
+      "title": "The fallback chain",
+      "prompt": "The language settings give `nl-be` the fallback `nl`, and `nl` the fallback `en`. The entry has no published copy in `nl-be` at all. You request `nl-be` with `include_fallback=true`. What do you get?",
+      "options": [
+        "The `nl-nl` version. Neighbours help each other out.",
+        "The `fr-be` version, out of national solidarity.",
+        "The `en` version. English is everybody's default.",
+        "The current published `nl` version, the nearest published locale in the chain."
+      ],
+      "answer": 3,
+      "explain": "Fallback works only while `nl-be` has no published copy of the entry. The Delivery API then returns the nearest locale in the fallback chain where the entry is published. Without `include_fallback`, the API answers HTTP 422.",
+      "note": "The fallback rule and the HTTP 422 are documented. On our test stack the 422 came with error code 141; the docs tie that code only to an unknown locale.",
+      "sources": [
+        {
+          "label": "About Fallback Languages",
+          "url": "https://www.contentstack.com/docs/headless-cms/about-fallback-languages#retrieve-fallback-language-content-for-published-entries",
+          "quote": "When an entry is not published in a specific language, you can fetch content from the nearest language in its fallback chain in which the entry is published, in the same Content Delivery API request."
+        },
+        {
+          "label": "CDA | Entries – Get a single entry",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-delivery-api/entries#get-a-single-entry",
+          "quote": "The response returns content from the nearest language in the fallback chain in which the entry is published, up to the master language."
+        },
+        {
+          "label": "Content Delivery API – Errors",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-delivery-api#errors",
+          "quote": "Contentstack returns the 422 HTTP status code for an error along with the \"UID is not valid\" message in the response body either when an entry doesn’t exist within the stack, has been deleted from the content type, or exists within a different content type."
+        },
+        {
+          "label": "Why am I getting en-us content? (locale code is wrong)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#fix-it",
+          "quote": "A locale that is not in the stack returns 422 with error_code: 141 on the CDA and INVALID_LOCALE in GraphQL."
+        }
+      ]
+    },
+    {
+      "id": "locale-vs-publish-details",
+      "category": "documented",
+      "topic": 0,
+      "kind": "docs",
+      "title": "Reading the delivery response",
+      "prompt": "A Delivery API response for `locale=nl-nl` contains `entry.locale: \"nl\"` and `publish_details.locale: \"nl-nl\"`. Whose published copy did you get?",
+      "options": [
+        "The `nl` copy. `entry.locale` never lies.",
+        "The `en` copy. All roads lead to English.",
+        "The `nl-nl` copy. `publish_details.locale` names the locale it was published in.",
+        "Nobody's. It is a draft that escaped through the fallback."
+      ],
+      "answer": 2,
+      "explain": "`entry.locale` does not lie, but it answers a different question. It names the language that the content belongs to: the entry is not localized in `nl-nl`, so the text is the `nl` text. `publish_details.locale` names the locale that the entry was published in. Publishing an unlocalized entry to `nl-nl` copies the `nl` content into its own `nl-nl` publish, and that copy stays the same when you later publish a newer version to `nl`.",
+      "note": "On our test stack, the version number of such a copy was the version number of the `nl` entry.",
+      "sources": [
+        {
+          "label": "Why am I getting en-us content? (Find out which case you are in)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#fix-it",
+          "quote": "locale tells you which language the content belongs to. publish_details.locale tells you which locale it was published in. An unlocalized entry published in de-de typically shows locale: \"en-us\" with publish_details.locale: \"de-de\". A localized entry shows de-de in both."
+        },
+        {
+          "label": "Why am I getting en-us content? (Why it happens)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#why-it-happens",
+          "quote": "When an editor publishes an unlocalized entry in de-de, Contentstack publishes the latest content from its fallback language under de-de."
+        },
+        {
+          "label": "Why am I getting en-us content? (Key takeaways)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#key-takeaways",
+          "quote": "Compare locale with publish_details.locale to see whether content was translated or inherited."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (publish_details is empty)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "On the Delivery API, publish_details describes the publish you're reading for the environment in your request."
+        },
+        {
+          "label": "About Localization",
+          "url": "https://www.contentstack.com/docs/headless-cms/about-localization#how-localization-works",
+          "quote": "Unlocalized entries inherit content from their fallback locale."
+        }
+      ]
+    },
+    {
+      "id": "references-do-not-publish",
+      "category": "documented",
+      "topic": 1,
+      "kind": "docs",
+      "title": "References do not publish themselves",
+      "prompt": "You save a new hero banner. Then you click Publish on the Homepage, which references that hero. What does the live Homepage show?",
+      "options": [
+        "The old published hero. A normal publish publishes only the Homepage entry.",
+        "The new hero. Parents always bring the kids along.",
+        "No hero. It sulks until it gets its own publish.",
+        "The new hero, but only for visitors who refresh twice."
+      ],
+      "answer": 0,
+      "explain": "A normal publish sends only the entry that you select. It does not follow references. Publish the changed child yourself, use Publish with References, or add the child to a Release.",
+      "note": "",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (FAQ)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published",
+          "quote": "No. A normal publish only sends the entry you selected. Use Publish with References (nested reference publishing) or publish the referenced entries yourself."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (Why it happens)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#why-it-happens",
+          "quote": "a publish never guesses. It doesn't follow references unless you ask it to"
+        }
+      ]
+    },
+    {
+      "id": "reference-chain-stops",
+      "category": "documented",
+      "topic": 1,
+      "kind": "docs",
+      "title": "The chain-stopping rule",
+      "prompt": "You publish entry A with Publish with References. The chain is A → B → C. B has no changes since its last publish. C has a new draft. What happens to C?",
+      "options": [
+        "C publishes, because C is within the 5-level depth.",
+        "C publishes twice, to be sure.",
+        "Nothing. The publish stops at the unchanged B, so C keeps its old version.",
+        "C becomes the new parent. Seniority rules."
+      ],
+      "answer": 2,
+      "explain": "Publish with References starts from the latest unpublished changes and stops at the last published version of a reference. B is already published, so Contentstack skips it and does not look further, and C keeps its old version. Publish B with its references, or publish C directly.",
+      "note": "The depth limit is real: 5 levels by default, and it can depend on your plan. It does not help here, because the publish stops at B.",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (References didn't publish)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "It works from the latest unpublished changes and stops at the last published version of a reference. If page A references B, B references C, and only C changed, publishing A doesn't send C. Publish B with its references, or publish C directly."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (References didn't publish)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Entries already published to the target environment and locale come back as Skipped."
+        },
+        {
+          "label": "Limitations for Nested Reference Publishing",
+          "url": "https://www.contentstack.com/docs/headless-cms/limitations-for-nested-reference-publishing",
+          "quote": "If any or all of the nested referred entries are already published in a specific environment and locale, they will be skipped when publishing the parent entry."
+        },
+        {
+          "label": "Limitations for Nested Reference Publishing",
+          "url": "https://www.contentstack.com/docs/headless-cms/limitations-for-nested-reference-publishing",
+          "quote": "Entries can now be published with nested references up to a default depth of 5 levels, for both single and bulk publishing, and can vary as per your organization’s plan."
+        },
+        {
+          "label": "CMA | Publish Queue – sample response (skipped row)",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/publish-queue#get-publish-queue",
+          "quote": "The asset is already published in the specified environment and locale."
+        }
+      ]
+    },
+    {
+      "id": "release-item-one-locale",
+      "category": "documented",
+      "topic": 2,
+      "kind": "docs",
+      "title": "Releases do not add fallback locales",
+      "prompt": "You add the hero to a Release for locale `nl`. Which locales does the deploy publish?",
+      "options": [
+        "`nl`, `nl-nl` and `nl-be`. Releases follow the fallback chain.",
+        "Only `nl`. Each Release item publishes exactly one locale.",
+        "Every locale that starts with `nl`, plus a few that sound Dutch.",
+        "`nl` now, and `nl-nl` later, when it notices."
+      ],
+      "answer": 1,
+      "explain": "Each Release item publishes one locale, so a Release that does not hold `nl-nl` does not touch it. To update `nl-nl`, add an item for locale `nl-nl`.",
+      "note": "In the Content Management API, an item for an unlocalized entry also carries `entry_locale`, the locale that holds the content. We saw this field on our test stack; the docs do not describe it.",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (A release deployed partially)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Locales. Each item publishes one locale. If fr-fr isn't in the release, the release doesn't touch it."
+        },
+        {
+          "label": "CMA | Releases – Add a single item to a Release",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/releases#add-a-single-item-to-a-release",
+          "quote": "you need to provide the details of the item such as the UID, version (of the entry and asset), content type UID (of an entry), the action to be performed (publish/unpublish), and the locale of the item."
+        }
+      ]
+    },
+    {
+      "id": "belgian-homepage",
+      "category": "documented",
+      "topic": 2,
+      "kind": "docs",
+      "title": "The Belgian homepage mystery",
+      "prompt": "At 14:00 a colleague publishes `nl-be` directly. Later they add `nl` v77 to a Release and deploy it. The Belgian homepage keeps showing v74. Why?",
+      "options": [
+        "Since 14:00 `nl-be` has its own published copy, and the Release item publishes only `nl`.",
+        "The CDN needs three more versions to warm up.",
+        "Belgian pages run one Release behind, by tradition.",
+        "v77 deploys on Tuesdays only."
+      ],
+      "answer": 0,
+      "explain": "The direct publish gave `nl-be` its own published copy, so the Delivery API serves that copy and ignores `nl`. Add an `nl-be` item to the Release, or unpublish the `nl-be` copy so that fallback to `nl` works again.",
+      "note": "This combines two documented rules: a locale with its own published copy serves that copy, and each Release item publishes one locale.",
+      "sources": [
+        {
+          "label": "Why am I getting en-us content? (Why it happens)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#why-it-happens",
+          "quote": "Your request for de-de returns it, with or without fallback flags."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (A release deployed partially)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Locales. Each item publishes one locale. If fr-fr isn't in the release, the release doesn't touch it."
+        },
+        {
+          "label": "Why am I getting en-us content? (The entry was published without being localized)",
+          "url": "https://developers.contentstack.com/guides/why-am-i-getting-en-us-content-locale-fallback-explained#fix-it",
+          "quote": "If the English content should not be live in German at all, unpublish the entry from de-de until the translation is ready. A request for de-de then leaves it out, unless you ask for fallback."
+        }
+      ]
+    },
+    {
+      "id": "rate-limit",
+      "category": "documented",
+      "topic": 3,
+      "kind": "docs-and-observed",
+      "title": "10 read requests per second",
+      "prompt": "A preview fetches each nested reference with its own Content Management API request, all in parallel. Link prefetches add more requests. What happens?",
+      "options": [
+        "Nothing. The limit counts per person, and you are only one person.",
+        "Contentstack raises the limit because you seem keen.",
+        "HTTP 429 errors, and page sections below the hero quietly disappear.",
+        "The page loads, but in alphabetical order."
+      ],
+      "answer": 2,
+      "explain": "The Content Management API allows 10 read (GET) requests per second per organization, and answers HTTP 429 above that. A preview that sends one request per reference hits the limit fast. Batch the references, pace the requests, and retry after a 429.",
+      "note": "The limit and the 429 are documented, and the limit can depend on your plan. The missing sections were what our own preview did before we fixed it.",
+      "sources": [
+        {
+          "label": "Content Management API – Rate limiting",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api#rate-limiting",
+          "quote": "Read (GET) requests: 10 requests per second per organization."
+        },
+        {
+          "label": "Content Management API – Rate limiting",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api#rate-limiting",
+          "quote": "Your application will receive the HTTP 429 response code if the requests for a given time period exceed the defined rate limits."
+        }
+      ]
+    },
+    {
+      "id": "last-scheduled-job-wins",
+      "category": "field-notes",
+      "topic": 1,
+      "kind": "docs-and-observed",
+      "title": "The last scheduled publish wins",
+      "prompt": "A direct publish of v70 is scheduled for 12 Dec. A Release that holds v68 of the same entry is scheduled to deploy on 14 Dec, to the same environment and locale. What is live on 15 Dec?",
+      "options": [
+        "v70. Contentstack always keeps the highest number.",
+        "v69, as a peace treaty.",
+        "v70, with v68 on the bench as a backup.",
+        "v68. The job that runs last wins."
+      ],
+      "answer": 3,
+      "explain": "Each scheduled publish and each Release item publishes the version it pinned. Contentstack does not pick the highest version, so the job that runs last decides what is live.",
+      "note": "The docs say that a schedule and a Release item publish their pinned version. That the later job wins follows from that. Our date preview showed v68, but we did not watch the real deploy.",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (A scheduled publish didn't run)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "It ran with an older version. The schedule publishes the version you scheduled. If an editor saved a newer version afterwards, schedule again."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (A release deployed partially)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Versions. Each item is pinned to a version."
+        },
+        {
+          "label": "Publishing stuck, or references didn't publish (Why it happens)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#why-it-happens",
+          "quote": "Publishing writes one version of one entry to one (locale, environment, branch) combination."
+        }
+      ]
+    },
+    {
+      "id": "ui-opens-newest-version",
+      "category": "field-notes",
+      "topic": 2,
+      "kind": "observed",
+      "title": "The UI hides the pinned version",
+      "prompt": "A Release holds v77 of an entry. Since then, an editor saved v78. In the Contentstack web app you click the entry in the Release. Which version opens?",
+      "options": [
+        "v77. What else would it open?",
+        "v78, the newest saved version.",
+        "v1, for nostalgia.",
+        "A side-by-side diff of v77 and v78, with helpful highlights."
+      ],
+      "answer": 1,
+      "explain": "The web app opens the newest saved version, not the version that the Release holds. So you can review text that the Release will not publish. Check the version number in the Release list, or compare the pinned version with the live version in a preview tool.",
+      "note": "Not in the docs. We saw it on our test stack in December 2026. The docs only say that Release items are pinned to a version.",
+      "sources": []
+    },
+    {
+      "id": "locked-release",
+      "category": "field-notes",
+      "topic": 2,
+      "kind": "docs-and-observed",
+      "title": "Deploy locks the Release",
+      "prompt": "You scheduled a Release. Now you want to delete it through the Content Management API. Which order works?",
+      "options": [
+        "Delete it. A Release is just a list.",
+        "Delete, unlock, unschedule, then hope.",
+        "Rename it to “old – do not use” and walk away.",
+        "Cancel the scheduled deploy, unlock the Release, then delete it."
+      ],
+      "answer": 3,
+      "explain": "Scheduling or deploying locks a Release (`locked: true`). On our test stack, a locked Release could not be deleted directly. Cancel the scheduled deploy first, then unlock the Release, then delete it. A new Release stays unlocked until someone locks, schedules or deploys it.",
+      "note": "The docs say that a deploy locks the Release, that you can unlock it, and that you can cancel a scheduled deploy. The order comes from our tests.",
+      "sources": [
+        {
+          "label": "Deploy a Release",
+          "url": "https://www.contentstack.com/docs/headless-cms/deploy-a-release",
+          "quote": "Once you deploy a release in an environment, all the items within are locked. You can unlock the release and make the necessary changes."
+        },
+        {
+          "label": "CMA | Releases – Unlock a Release",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/releases#unock-a-release",
+          "quote": "The Unlock a Release request removes the lock from a release, allowing further modifications to the specified release."
+        },
+        {
+          "label": "CMA | Publish Queue – Cancel scheduled action",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/publish-queue#cancel-scheduled-action",
+          "quote": "The Cancel Scheduled Action request will allow you to cancel any scheduled publishing or unpublishing activity of entries and/or assets and also cancel the deployment of releases."
+        }
+      ]
+    },
+    {
+      "id": "releases-oldest-first",
+      "category": "field-notes",
+      "topic": 3,
+      "kind": "observed",
+      "title": "Releases come oldest first",
+      "prompt": "On a stack with 800+ Releases you call `GET /v3/releases?limit=20&desc=created_at`. What came back on our test stack?",
+      "options": [
+        "The 20 newest Releases, sorted as asked.",
+        "20 random Releases, for variety.",
+        "The 20 oldest Releases. The endpoint ignored the sort parameter.",
+        "HTTP 418: I'm a teapot."
+      ],
+      "answer": 2,
+      "explain": "On our test stack, `GET /v3/releases` returned the oldest Releases first and ignored `desc`, `asc`, `sort` and `order`. The docs list no sort parameters at all. To find recent Releases, read the `count` first and skip to near the end of the list.",
+      "note": "The docs example for `limit` talks about “the five latest updated releases”, which suggests newest first. Our stack did not behave that way.",
+      "sources": [
+        {
+          "label": "CMA | Releases – Get all Releases",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/releases#get-all-releases",
+          "quote": "The ‘limit’ parameter will return a specific number of releases in the output. Example, if there are 10 releases and you want to fetch the five latest updated releases, you need to specify '5' as value in this parameter."
+        }
+      ]
+    },
+    {
+      "id": "deployed-rows-keep-scheduled-at",
+      "category": "field-notes",
+      "topic": 3,
+      "kind": "docs-and-observed",
+      "title": "Deployed rows keep scheduled_at",
+      "prompt": "You need the Releases that still have to deploy. Many deployed Releases still have a past `scheduled_at` in their `status` rows. Which filter is safe?",
+      "options": [
+        "Status contains `\"sched\"`, and the scheduled time is still in the future.",
+        "Every row that has a `scheduled_at`.",
+        "Every row whose status is not `\"completed\"`.",
+        "Rows that look nervous."
+      ],
+      "answer": 0,
+      "explain": "Deployed rows keep their old `scheduled_at` with status `\"success\"`, not `\"completed\"`, so a denylist lets them through. The time check also stops stale `\"scheduled\"` rows from the past.",
+      "note": "The docs sample shows a deployed Release row with status `success`. That deployed rows keep `scheduled_at`, and that stale `scheduled` rows stay, we saw on our test stack (516 of 835 Releases).",
+      "sources": [
+        {
+          "label": "CMA | Releases – Get all Releases sample response",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/releases#get-all-releases",
+          "quote": "\"status\": \"success\","
+        }
+      ]
+    },
+    {
+      "id": "publish-queue-filter",
+      "category": "field-notes",
+      "topic": 3,
+      "kind": "observed",
+      "title": "The publish queue ignores your filter",
+      "prompt": "You call `GET /v3/publish-queue` with `query={\"scheduled\":true}`. What came back on our test stack?",
+      "options": [
+        "Only scheduled rows, as requested.",
+        "Completed `success` and `skipped` rows too. The filter was silently ignored.",
+        "A friendly error that names the right filter.",
+        "Tomorrow's publishes, delivered a day early."
+      ],
+      "answer": 1,
+      "explain": "The filter was ignored without an error, so completed rows came back too. Filter with `query={\"publish_details.status\":\"scheduled\"}`. A scheduled Release also shows up as separate `type: \"entry\"` rows, not as one Release row.",
+      "note": "The docs do not list a `scheduled` filter. Their sample response shows the nested `publish_details.status` field that the working filter uses.",
+      "sources": [
+        {
+          "label": "CMA | Publish Queue – Get publish queue",
+          "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/publish-queue#get-publish-queue",
+          "quote": "You can apply various queries such as count, limit, bulkJobId, include_job_details: true/false, etc. to filter the results."
+        }
+      ]
+    },
+    {
+      "id": "preview-read-limit",
+      "category": "field-notes",
+      "topic": 3,
+      "kind": "our-code",
+      "title": "Our 5 second read limit",
+      "prompt": "In our Draft Mode preview, one Contentstack read takes 7 seconds. What does the editor see?",
+      "options": [
+        "A failed page with `upstream.unavailable`.",
+        "The page, 7 seconds later. Patience pays.",
+        "The live version instead, without a warning.",
+        "A loading spinner with a motivational quote."
+      ],
+      "answer": 0,
+      "explain": "This is our own limit, not a Contentstack one. Our preview gives each read 5 seconds and tries a read without an answer once more. When that try is also too slow, the page fails with `upstream.unavailable`.",
+      "note": "From our own preview code. Contentstack does not set this limit.",
+      "sources": []
+    }
+  ]
+}
