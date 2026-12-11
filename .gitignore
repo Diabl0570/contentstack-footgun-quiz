@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.alchemy/
+.wrangler/
+.turbo/
+coverage/
+*.log
+.env
+.env.*
+.DS_Store
+.tmp/
