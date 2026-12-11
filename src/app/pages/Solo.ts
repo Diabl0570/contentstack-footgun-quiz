@@ -534,8 +534,8 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
       ),
       h.div.class("nav-buttons").children(
         startOverDialog(h),
-        h.button.attr("type", "button").class("btn").on("click", SoloMessage.ClickedCopyScore() as M).children(
-          "Copy my score"
+        h.button.attr("type", "button").class("btn", "btn-copy").on("click", SoloMessage.ClickedCopyScore() as M).children(
+          model.copied === "copied" ? "Copied ✓" : "Copy my score"
         )
       )
     )

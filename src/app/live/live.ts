@@ -81,7 +81,7 @@ export const optionBoard = <M>(h: Html.H<M>, question: OpenQuestion, revealed: R
         h.span.class("key").attr("aria-hidden", "true").children(LETTERS[index] ?? ""),
         h.span.class("txt").children(markup(h, text), isAnswer ? h.span.class("sr-only").children(", correct answer") : null),
         revealed === null ? null : h.span.class("bar").attr("aria-hidden", "true").children(
-          h.span.style({ transform: `scaleX(${(count / most).toFixed(3)})` })
+          h.span.style({ "--fill": (count / most).toFixed(3) })
         ),
         revealed === null
           ? null
