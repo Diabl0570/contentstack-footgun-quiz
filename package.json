@@ -1,0 +1,39 @@
+{
+  "name": "contentstack-footgun-quiz",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A trivia quiz about Contentstack footguns, with a host-led live multiplayer mode.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.26.1",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "alchemy dev",
+    "deploy": "alchemy deploy",
+    "destroy": "alchemy destroy",
+    "build": "vite build",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "check:forbidden": "node scripts/check-forbidden.ts",
+    "check": "pnpm typecheck && pnpm test && pnpm check:forbidden"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/web": "0.1.0-beta.24",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
+    "@effect/platform-node": "4.2.0",
+    "@effect/tsgo": "0.76.2",
+    "@effect/vitest": "4.2.0",
+    "@types/node": "26.6.12",
+    "alchemy": "2.0.0-beta.88",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.0"
+  }
+}

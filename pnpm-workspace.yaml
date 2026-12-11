@@ -1,0 +1,9 @@
+# The project is a single package. `repos/` holds vendored upstream sources
+# for reference only; it is not part of this workspace.
+packages:
+  - "."
+
+# esbuild and workerd download their platform binary in a postinstall script.
+onlyBuiltDependencies:
+  - esbuild
+  - workerd
