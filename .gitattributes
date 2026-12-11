@@ -1,3 +1,2 @@
-# Vendored upstream sources: kept for reading, left out of language stats and diffs.
+# Vendored upstream sources: kept for reading, left out of GitHub's language stats.
 repos/** linguist-vendored
-repos/** -diff
