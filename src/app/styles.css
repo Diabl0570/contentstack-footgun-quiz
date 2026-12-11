@@ -441,6 +441,11 @@ ui-alert-dialog-content.dialog {
 .review .is-wrong .mark { color: var(--wrong); }
 .review .is-open .mark { color: var(--muted); }
 .review .qn { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--muted); }
+.share { display: grid; gap: 0.35rem; }
+.share textarea {
+  width: 100%; padding: 0.6rem 0.8rem; border: 1.5px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: max(0.9375rem, 16px); resize: vertical;
+}
 .unanswered ul { margin: 0; padding-left: 1.2rem; }
 
 /* Home */

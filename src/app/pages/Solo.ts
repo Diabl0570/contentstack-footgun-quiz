@@ -214,13 +214,7 @@ export const SoloNoDeps = Html.component({
       }).run(save({ ...progress, currentId: first.id }), goTo(first))
     },
 
-    ClickedCopyScore: ($) => {
-      const summary = summarize(quiz, $.model.progress)
-      const url = `${globalThis.location?.origin ?? ""}${AppRoute.Solo.href()}`
-      return $.run(
-        CopyScore.make({ text: scoreText(summary, categoryChoiceLabel[$.model.progress.category], url) })
-      )
-    },
+    ClickedCopyScore: ($) => $.run(CopyScore.make({ text: shareText($.model.progress) })),
     CopiedScore: ($) => $.evolve({ copied: "copied", announcement: "Score copied to the clipboard." }),
     FailedCopyScore: ($) =>
       $.evolve({ copied: "failed", announcement: "The browser did not allow copying. Select the text instead." })
@@ -363,6 +357,13 @@ export const SoloNoDeps = Html.component({
     )
   }
 })
+
+const shareText = (progress: Progress): string =>
+  scoreText(
+    summarize(quiz, progress),
+    categoryChoiceLabel[progress.category],
+    `${globalThis.location?.origin ?? ""}${AppRoute.Solo.href()}`
+  )
 
 const groupsOf = (questions: ReadonlyArray<Question>): ReadonlyArray<readonly [string, ReadonlyArray<Question>]> => {
   const groups = new Map<string, Array<Question>>()
@@ -521,6 +522,12 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
         )
       )
     ),
+    model.copied === "failed"
+      ? h.div.class("share").children(
+        h.label.attr("for", "share-text").children("The browser blocked copying. Select this text and copy it yourself:"),
+        h.textarea.attr("id", "share-text").attr("readonly", "").attr("rows", "3").value(shareText(progress))
+      )
+      : null,
     h.div.class("actions").children(
       h.p.class("tally").attr("role", "status").children(
         model.copied === "copied" ? "Copied." : model.copied === "failed" ? "Copying was blocked." : ""
