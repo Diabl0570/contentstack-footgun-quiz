@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import raw from "../../content/quiz-content.json"
+import raw from "../../content/quiz-content.json" with { type: "json" }
 import { QuizContent } from "./Content.ts"
 
 /**

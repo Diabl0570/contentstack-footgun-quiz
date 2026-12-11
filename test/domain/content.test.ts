@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Result, Schema } from "effect"
-import raw from "../../content/quiz-content.json"
+import raw from "../../content/quiz-content.json" with { type: "json" }
 import { QuizContent, questionsFor } from "../../src/domain/Content.ts"
 import { quiz } from "../../src/domain/Quiz.ts"
 import { percentage, rankFor, RANKS, rankRange } from "../../src/domain/Rank.ts"
