@@ -90,7 +90,7 @@ export class LobbyConnection extends Context.Service<LobbyConnection, {
           if (writer === undefined) return Effect.succeed(false)
           return writer.write(encodeClientMessage(message)).pipe(
             Effect.as(true),
-            Effect.catch(() => Effect.succeed(false))
+            Effect.orElseSucceed(() => false)
           )
         })
 

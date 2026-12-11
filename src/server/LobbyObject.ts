@@ -118,7 +118,7 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
       /** Runs a command for a socket: a rejection goes back to that socket only. */
       const runFor = (socket: Cloudflare.WebSocket, command: LobbyCommand) =>
         run(command).pipe(
-          Effect.flatMap((outcome) => broadcast(outcome.state).pipe(Effect.as(outcome))),
+          Effect.tap((outcome) => broadcast(outcome.state)),
           Effect.tapError((rejection) => reject(socket, rejection)),
           Effect.option
         )
@@ -162,7 +162,7 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
         create: (code: LobbyCode, hostToken: string) =>
           run({ _tag: "CreateLobby", code, hostToken }).pipe(
             Effect.as(true),
-            Effect.catch(() => Effect.succeed(false))
+            Effect.orElseSucceed(() => false)
           ),
 
         status: (code: string) => store.load.pipe(Effect.map((lobby) => statusOf(code, lobby))),
@@ -272,7 +272,7 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
         alarm: () =>
           run({ _tag: "Tick" }).pipe(
             Effect.flatMap((outcome) => (outcome.events.length > 0 ? broadcast(outcome.state) : Effect.void)),
-            Effect.catch(() => Effect.void)
+            Effect.ignore
           )
       }
     })
