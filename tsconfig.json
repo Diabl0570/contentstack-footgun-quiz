@@ -28,6 +28,6 @@
       }
     ]
   },
-  "include": ["src", "test", "scripts", "alchemy.run.ts", "vite.config.ts", "vitest.config.ts"],
+  "include": ["src", "test", "scripts", "alchemy.run.ts", "vite.config.ts", "vitest.config.ts", "vitest.stack.config.ts"],
   "exclude": ["repos", "node_modules", "dist", ".alchemy"]
 }

@@ -17,7 +17,9 @@
     "typecheck": "effect-tsgo tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "check:forbidden": "node scripts/check-forbidden.ts",
-    "check": "pnpm typecheck && pnpm test && pnpm check:forbidden"
+    "check": "pnpm typecheck && pnpm test && pnpm check:forbidden",
+    "test:stack": "vitest run --config vitest.stack.config.ts",
+    "test:e2e": "node scripts/e2e-live-game.ts"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.24",
@@ -27,6 +29,7 @@
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
+    "@alchemy.run/test": "2.0.0-beta.88",
     "@effect/platform-node": "4.2.0",
     "@effect/tsgo": "0.76.2",
     "@effect/vitest": "4.2.0",
