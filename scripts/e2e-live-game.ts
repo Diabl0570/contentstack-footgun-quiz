@@ -122,13 +122,17 @@ const program = Effect.gen(function*() {
   const questions = questionsFor(quiz, "both")
   const [q1, q2] = [questions[0]!, questions[1]!]
 
-  // Question 1: Ada is right, Lin is wrong, and the reveal follows the last answer.
+  // Question 1: Ada picks wrong, switches to right, Lin is wrong, and the reveal follows the last answer.
   yield* waitFor(ada, "question 1", playerSnapshot((view) => view.phase._tag === "Question"))
   yield* waitFor(lin, "question 1", playerSnapshot((view) => view.phase._tag === "Question"))
+  yield* ada.send({ _tag: "Answer", questionIndex: 0, choice: (q1.answer + 1) % 4 })
   yield* ada.send({ _tag: "Answer", questionIndex: 0, choice: q1.answer })
-  yield* ada.send({ _tag: "Answer", questionIndex: 0, choice: q1.answer })
-  const twice = yield* waitFor(ada, "AlreadyAnswered", (m) => (m._tag === "Rejected" ? m : undefined))
-  check(twice.code === "AlreadyAnswered", "a player answers only once")
+  const switchedView = yield* waitFor(
+    host,
+    "Ada switched",
+    hostSnapshot((view) => view.phase._tag === "Question" && view.phase.switches === 1)
+  )
+  check(switchedView.phase._tag === "Question" && switchedView.phase.activity.length === 1, "host sees live click and switch stats without the choice")
   yield* lin.send({ _tag: "Answer", questionIndex: 0, choice: (q1.answer + 1) % 4 })
   const reveal1 = yield* waitFor(host, "reveal 1", hostSnapshot((view) => view.phase._tag === "Reveal"))
   check(reveal1.phase._tag === "Reveal" && reveal1.phase.revealed.reason === "all-answered", "question 1 reveals when both answered")
@@ -136,6 +140,7 @@ const program = Effect.gen(function*() {
   const adaAfter1 = yield* waitFor(ada, "Ada's result 1", playerSnapshot((view) => view.me.result !== null))
   const linAfter1 = yield* waitFor(lin, "Lin's result 1", playerSnapshot((view) => view.me.result !== null))
   check(adaAfter1.me.result?.correct === true && adaAfter1.me.result.points > 500, `Ada is right: ${adaAfter1.me.result?.points} points`)
+  check(adaAfter1.me.result?.switchedOutcome === "saved", "Ada's switch from wrong to right is recorded as saved")
   check(linAfter1.me.result?.correct === false && linAfter1.me.result.points === 0, "Lin is wrong: 0 points")
 
   // Question 2: only Ada answers, so the deadline alarm reveals it.

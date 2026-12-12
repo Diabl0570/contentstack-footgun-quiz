@@ -7,21 +7,26 @@ import { HostView } from "../../domain/LobbyView.ts"
 import { quiz } from "../../domain/Quiz.ts"
 import type { ClientMessage } from "../../protocol/Protocol.ts"
 import {
+  awardsBoard,
   countdown,
+  livePulse,
   lobbyEvents,
   optionBoard,
   phaseLabel,
   podium,
   questionHeader,
   revealDetails,
+  revealStats,
   scoreboard,
   SendToLobby,
   ticks
 } from "../live/live.ts"
 import { AppRoute } from "../routes.ts"
+import { Celebrate } from "../services/Confetti.ts"
 import { ConnectionEvent } from "../services/LobbyConnection.ts"
 import { hostTokenKey, QuizStorage } from "../services/QuizStorage.ts"
 import { UiSegmentedControl, UiSegmentedControlIndicator, UiSegmentedControlItem } from "../ui/sdk.ts"
+import { encodeQr, qrSvgPath } from "../ui/qr.ts"
 import { liveRegion, markup } from "../ui/views.ts"
 
 export const HostMessage = UiSchema.TaggedEnum({
@@ -116,12 +121,15 @@ export const HostNoDeps = Html.component({
                   (phase._tag !== "Question" || (before._tag === "Question" && before.question.number === phase.question.number))
                 ? $.model.announcement
                 : phaseLabel(phase)
-              return $.evolve({
+              const next = $.evolve({
                 view: () => view,
                 offset: view.serverNow - message.at,
                 now: message.at,
                 announcement
               })
+              return phase._tag === "Finished" && before?._tag !== "Finished"
+                ? next.run(Celebrate.make({ intensity: "victory" }))
+                : next
             }
             if (incoming._tag === "Rejected") return $.evolve({ error: incoming.message })
             if (incoming._tag === "Closed") return $.evolve({ connection: "ended", endedReason: incoming.reason })
@@ -197,9 +205,23 @@ export const HostNoDeps = Html.component({
       : phase._tag === "Question"
       ? h.section.class("card", "stage").attr("aria-labelledby", "host-q").children(
         questionHeader(h, phase.question),
-        countdown(h, { deadline: phase.deadline, startedAt: phase.startedAt, now: model.now, offset: model.offset }),
+        countdown(h, {
+          deadline: phase.deadline,
+          startedAt: phase.startedAt,
+          now: model.now,
+          offset: model.offset,
+          activity: phase.activity
+        }),
         h.h2.attr("id", "host-q").class("question").children(markup(h, phase.question.prompt)),
         optionBoard(h, phase.question, null),
+        livePulse(h, {
+          answered: phase.answered,
+          expected: phase.expected,
+          switches: phase.switches,
+          avgElapsedMs: phase.avgElapsedMs,
+          activity: phase.activity,
+          standings: view.standings
+        }),
         h.div.class("actions").children(
           h.p.class("tally").attr("aria-live", "polite").children(`${phase.answered} of ${phase.expected} answered`),
           h.button.attr("type", "button").class("btn").on("click", HostMessage.ClickedReveal()).children("Reveal now")
@@ -210,8 +232,14 @@ export const HostNoDeps = Html.component({
         questionHeader(h, phase.question),
         h.h2.attr("id", "host-q").class("question").children(markup(h, phase.question.prompt)),
         optionBoard(h, phase.question, phase.revealed),
+        revealStats(h, phase.revealed),
         revealDetails(h, phase.revealed),
-        scoreboard(h, view.standings, { limit: 5, label: "Top 5" }),
+        scoreboard(h, view.standings, {
+          limit: 5,
+          label: "Top 5",
+          questionCount: phase.question.number,
+          showRoundDelta: true
+        }),
         h.div.class("actions").children(
           h.p.class("tally").children(`${phase.answered} answered`),
           h.button.attr("type", "button").class("btn").on("click", HostMessage.ClickedNext()).children(
@@ -223,7 +251,8 @@ export const HostNoDeps = Html.component({
         h.p.class("eyebrow").children(`Lobby ${code} · game over`),
         h.h2.attr("id", "final-heading").class("page-title").children("Final scores"),
         podium(h, view.standings),
-        scoreboard(h, view.standings, {}),
+        awardsBoard(h, phase.stats),
+        scoreboard(h, view.standings, { questionCount: view.questionCount }),
         h.p.children(h.a.attr("href", AppRoute.Home.href()).class("btn").children("Host another game"))
       )
 
@@ -239,12 +268,24 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
   const { view } = options
   const settings: Settings = view.settings
   const players = view.standings
+  const qr = qrSvgPath(encodeQr(options.joinUrl))
   return h.section.class("card", "lobby").attr("aria-labelledby", "lobby-heading").children(
-    h.p.class("eyebrow").children("Host a live game"),
+    h.p.class("eyebrow").children("Host a live game · shared screen"),
     h.h1.attr("id", "lobby-heading").class("page-title").children("Join at ", h.span.class("mono").children(options.joinUrl.replace(/^https?:\/\//, ""))),
-    h.div.class("join-code").children(
-      h.span.class("join-label").children("Join code"),
-      h.span.class("code").attr("aria-label", options.code.split("").join(" ")).children(options.code)
+    h.div.class("join-hero").children(
+      h.div.class("join-qr").children(
+        h.svg
+          .class("qr-svg")
+          .attr("viewBox", qr.viewBox)
+          .attr("role", "img")
+          .attr("aria-label", `QR code to join lobby ${options.code} at ${options.joinUrl}`)
+          .children(h.path.attr("d", qr.path).attr("fill", "currentColor")),
+        h.span.class("join-label").children("Scan with your phone")
+      ),
+      h.div.class("join-code").children(
+        h.span.class("join-label").children("Or enter code"),
+        h.span.class("code").attr("aria-label", options.code.split("").join(" ")).children(options.code)
+      )
     ),
     h.div.class("controls").children(
       h.div.class("control").children(
@@ -316,4 +357,6 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
   )
 }
 
-export const Host = HostNoDeps.pipe(Component.provide(Layer.mergeAll(LoadHostToken.layer, SendToLobby.layer)))
+export const Host = HostNoDeps.pipe(
+  Component.provide(Layer.mergeAll(LoadHostToken.layer, SendToLobby.layer, Celebrate.layer))
+)

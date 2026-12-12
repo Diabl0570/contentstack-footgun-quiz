@@ -22,7 +22,10 @@ import {
   visibleQuestions
 } from "../../solo/SoloProgress.ts"
 import { AppNavigation, AppRoute, SoloRoute } from "../routes.ts"
+import { Celebrate } from "../services/Confetti.ts"
 import { QuizStorage } from "../services/QuizStorage.ts"
+import { formatSeconds } from "../live/live.ts"
+import { percentage } from "../../domain/Rank.ts"
 import {
   UiAlertDialog,
   UiAlertDialogBackdrop,
@@ -41,6 +44,7 @@ export const SoloMessage = UiSchema.TaggedEnum({
   LoadedProgress: { stored: Schema.NullOr(Schema.String), durable: Schema.Boolean },
   RequestedResume: {},
   VisitedQuestion: { number: Schema.Int },
+  TickedTimer: { deltaMs: Schema.Finite },
   PickedAnswer: { choice: AnswerIndex },
   PressedPrevious: {},
   PressedNext: {},
@@ -95,7 +99,9 @@ const SoloModel = Schema.Struct({
   announcement: Schema.String,
   copied: Schema.Literals(["idle", "copied", "failed"]),
   /** The question answered last in this visit, so only its verdict animates. */
-  stamped: Schema.NullOr(Schema.String)
+  stamped: Schema.NullOr(Schema.String),
+  /** Active time spent on the current unanswered question. */
+  questionElapsedMs: Schema.Finite
 })
 type SoloModel = typeof SoloModel.Type
 
@@ -135,7 +141,8 @@ export const SoloNoDeps = Html.component({
       progress: emptyProgress(),
       announcement: "",
       copied: "idle",
-      stamped: null
+      stamped: null,
+      questionElapsedMs: 0
     }).run(LoadProgress.make()),
 
   update: {
@@ -156,18 +163,27 @@ export const SoloNoDeps = Html.component({
       if (progress.currentId === $.model.progress.currentId && progress.category === $.model.progress.category) {
         return $.model
       }
-      return $.evolve({ progress: () => progress, copied: "idle" }).run(save(progress))
+      return $.evolve({ progress: () => progress, copied: "idle", questionElapsedMs: 0 }).run(save(progress))
     },
+
+    TickedTimer: ($, { deltaMs }) =>
+      $.evolve({ questionElapsedMs: $.model.questionElapsedMs + deltaMs }),
 
     PickedAnswer: ($, { choice }) => {
       const question = questionOf($.props.route)
       if (question === undefined || $.model.progress.answers[question.id] !== undefined) return $.model
-      const progress = answer($.model.progress, question.id, choice)
-      return $.evolve({
+      const elapsedMs = $.model.questionElapsedMs > 0 ? $.model.questionElapsedMs : undefined
+      const progress = answer($.model.progress, question.id, choice, elapsedMs)
+      const right = choice === question.answer
+      const next = $.evolve({
         progress: () => progress,
         announcement: announceAnswer(question, choice),
-        stamped: question.id
+        stamped: question.id,
+        questionElapsedMs: 0
       }).run(save(progress))
+      if (!right) return next
+      const summary = summarize(quiz, progress)
+      return next.run(Celebrate.make({ intensity: summary.done && summary.percent >= 70 ? "victory" : "burst" }))
     },
 
     PressedPrevious: ($) => {
@@ -210,7 +226,8 @@ export const SoloNoDeps = Html.component({
         progress: () => ({ ...progress, currentId: first.id }),
         announcement: "Your answers are cleared. Question 1.",
         stamped: null,
-        copied: "idle"
+        copied: "idle",
+        questionElapsedMs: 0
       }).run(save({ ...progress, currentId: first.id }), goTo(first))
     },
 
@@ -231,6 +248,12 @@ export const SoloNoDeps = Html.component({
         Stream.make(SoloMessage.VisitedQuestion({ number }))),
       question !== undefined && model.loaded && model.progress.answers[question.id] === undefined &&
       HtmlSubscription.shortcuts(ANSWER_KEYS, { capture: true }),
+      question !== undefined && model.loaded && model.progress.answers[question.id] === undefined &&
+      Subscription.make("solo-timer", question.id, () =>
+        Stream.tick("250 millis").pipe(
+          Stream.filter(() => typeof document === "undefined" || !document.hidden),
+          Stream.map(() => SoloMessage.TickedTimer({ deltaMs: 250 }))
+        )),
       question !== undefined && HtmlSubscription.shortcuts([
         { key: "ArrowLeft", message: SoloMessage.PressedPrevious() },
         { key: "ArrowRight", message: SoloMessage.PressedNext() }
@@ -405,12 +428,20 @@ const questionCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel, que
   const previous = neighbour(quiz, progress, question.id, -1)
   const next = neighbour(quiz, progress, question.id, 1)
   const number = numberOf(quiz, question.id)
+  const recordedMs = progress.timesMs?.[question.id]
 
   return h.section.class("card").attr("aria-labelledby", "q-heading").children(
     h.div.class("card-meta").children(
       h.span.class("round").children(quiz.topics[question.topic] ?? ""),
-      h.span.class("count").children(
-        position === -1 ? `Question ${number}` : `Question ${position + 1} of ${visible.length}`
+      h.span.class("meta-right").children(
+        answered
+          ? recordedMs === undefined
+            ? null
+            : h.span.class("timer-pill").children(formatSeconds(recordedMs))
+          : h.span.class("timer-pill", "is-live").attr("aria-hidden", "true").children(formatSeconds(model.questionElapsedMs)),
+        h.span.class("count").children(
+          position === -1 ? `Question ${number}` : `Question ${position + 1} of ${visible.length}`
+        )
       )
     ),
     h.h2.attr("id", "q-heading").class("question").attr("tabindex", "-1").children(markup(h, question.prompt)),
@@ -426,6 +457,10 @@ const questionCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel, que
       ? h.div.class("feedback", !right && "is-wrong").children(
         h.div.class("verdict").children(
           h.strong.class(model.stamped === question.id && "stamp").children(right ? "Correct." : "Not quite."),
+          recordedMs === undefined ? null : h.span.class("time-badge").children(formatSeconds(recordedMs)),
+          right && summary.currentStreak >= 2
+            ? h.span.class("streak-pill").children(`🔥 ${summary.currentStreak} in a row`)
+            : null,
           h.span.class("status").children(verdictStatus(right))
         ),
         h.p.children(
@@ -438,7 +473,8 @@ const questionCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel, que
       : null,
     h.div.class("actions").children(
       h.p.class("tally").children(
-        summary.answered === 0 ? "No answers yet" : `Score ${summary.right} of ${summary.answered} answered`
+        summary.answered === 0 ? "No answers yet" : `Score ${summary.right} of ${summary.answered} answered`,
+        summary.currentStreak >= 2 ? h.span.class("streak-pill").children(`🔥 ${summary.currentStreak}`) : null
       ),
       h.div.class("nav-buttons").children(
         h.button
@@ -486,6 +522,78 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
         markup(h, summary.rank.line)
       )
     ),
+    summary.answered === 0
+      ? null
+      : h.div.class("stat-grid").attr("aria-label", "Your statistics").children(
+        h.div.class("stat-tile").children(
+          h.span.class("stat-label").children("Best streak"),
+          h.strong.class("stat-value").children(String(summary.bestStreak)),
+          h.span.class("stat-sub").children(
+            summary.bestStreak >= 2 ? "right in a row" : summary.right > 0 ? "right answer" : "no streak yet"
+          )
+        ),
+        summary.avgTimeMs === null
+          ? null
+          : h.div.class("stat-tile").children(
+            h.span.class("stat-label").children("Avg speed"),
+            h.strong.class("stat-value").children(formatSeconds(summary.avgTimeMs)),
+            h.span.class("stat-sub").children(`Total ${formatSeconds(summary.totalTimeMs)}`)
+          ),
+        summary.fastestRight === null
+          ? null
+          : h.div.class("stat-tile").children(
+            h.span.class("stat-label").children("Fastest right"),
+            h.strong.class("stat-value").children(formatSeconds(summary.fastestRight.elapsedMs)),
+            h.span.class("stat-sub").children(`Q${summary.fastestRight.number} · ${summary.fastestRight.title}`)
+          ),
+        summary.slowest === null || (summary.fastestRight !== null && summary.slowest.number === summary.fastestRight.number)
+          ? null
+          : h.div.class("stat-tile").children(
+            h.span.class("stat-label").children("Longest pause"),
+            h.strong.class("stat-value").children(formatSeconds(summary.slowest.elapsedMs)),
+            h.span.class("stat-sub").children(`Q${summary.slowest.number} · ${summary.slowest.title}`)
+          )
+      ),
+    summary.answered === 0
+      ? null
+      : h.div.class("breakdowns").children(
+        h.div.children(
+          h.h3.class("section-label").children("By topic"),
+          h.ul.class("breakdown-list").children(
+            summary.byTopic.map((item) => {
+              const pct = percentage(item.right, item.total)
+              return h.li.key(item.topic).class("breakdown-row").children(
+                h.span.class("breakdown-head").children(
+                  h.span.class("breakdown-name").children(item.topic),
+                  h.span.class("breakdown-score").children(`${item.right}/${item.total}`)
+                ),
+                h.span.class("breakdown-bar").attr("aria-hidden", "true").children(
+                  h.span.style({ "--fill": (pct / 100).toFixed(3) })
+                )
+              )
+            })
+          )
+        ),
+        summary.byCategory.length <= 1
+          ? null
+          : h.div.children(
+            h.h3.class("section-label").children("Docs vs field notes"),
+            h.ul.class("breakdown-list").children(
+              summary.byCategory.map((item) => {
+                const pct = percentage(item.right, item.total)
+                return h.li.key(item.id).class("breakdown-row").children(
+                  h.span.class("breakdown-head").children(
+                    h.span.class("breakdown-name").children(item.title),
+                    h.span.class("breakdown-score").children(`${item.right}/${item.total} (${pct}%)`)
+                  ),
+                  h.span.class("breakdown-bar").attr("aria-hidden", "true").children(
+                    h.span.style({ "--fill": (pct / 100).toFixed(3) })
+                  )
+                )
+              })
+            )
+          )
+      ),
     rankLadder(h, summary.rank),
     h.div.children(
       h.h3.class("section-label").children("Your answers"),
@@ -494,6 +602,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
           const picked = progress.answers[question.id]
           const state = picked === undefined ? "open" : picked === question.answer ? "right" : "wrong"
           const number = numberOf(quiz, question.id)
+          const elapsed = progress.timesMs?.[question.id]
           return h.li.key(question.id).class(`is-${state}`).children(
             h.span.class("mark").attr("aria-hidden", "true").children(
               state === "right" ? "✓" : state === "wrong" ? "✗" : "–"
@@ -504,7 +613,8 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
               ),
               h.span.class("qn").children(`Q${number}`),
               " ",
-              question.title
+              question.title,
+              elapsed === undefined ? null : h.span.class("review-time").children(` · ${formatSeconds(elapsed)}`)
             )
           )
         })
@@ -544,5 +654,5 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
 
 /** The Solo page with its own Commands. It needs `QuizStorage` and the Router from above. */
 export const Solo = SoloNoDeps.pipe(
-  Component.provide(Layer.mergeAll(LoadProgress.layer, SaveProgress.layer, CopyScore.layer))
+  Component.provide(Layer.mergeAll(LoadProgress.layer, SaveProgress.layer, CopyScore.layer, Celebrate.layer))
 )

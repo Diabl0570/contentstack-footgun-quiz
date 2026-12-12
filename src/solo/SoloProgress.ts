@@ -1,5 +1,5 @@
 import { Result, Schema } from "effect"
-import { AnswerIndex, CategoryChoice, type Question, type QuizContent, questionsFor } from "../domain/Content.ts"
+import { AnswerIndex, CategoryChoice, type CategoryId, type Question, type QuizContent, questionsFor } from "../domain/Content.ts"
 import { percentage, type Rank, rankFor } from "../domain/Rank.ts"
 
 /**
@@ -10,6 +10,8 @@ export const Progress = Schema.Struct({
   version: Schema.Literal(1),
   category: CategoryChoice,
   answers: Schema.Record(Schema.String, AnswerIndex),
+  /** Active time spent on each answered question, in milliseconds. */
+  timesMs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
   /** The question the player looked at last, to resume `/solo`. */
   currentId: Schema.NullOr(Schema.String)
 })
@@ -38,9 +40,16 @@ export const decodeProgress = (content: QuizContent, stored: string | null): Pro
   if (Result.isFailure(decoded)) return emptyProgress()
   const known = new Set(content.questions.map((question) => question.id))
   const progress = decoded.success
+  const filteredTimes = progress.timesMs === undefined
+    ? undefined
+    : Object.fromEntries(
+      Object.entries(progress.timesMs).filter(([id, ms]) => known.has(id) && ms >= 0)
+    )
   return {
-    ...progress,
+    version: 1,
+    category: progress.category,
     answers: Object.fromEntries(Object.entries(progress.answers).filter(([id]) => known.has(id))),
+    ...(filteredTimes !== undefined && Object.keys(filteredTimes).length > 0 ? { timesMs: filteredTimes } : {}),
     currentId: progress.currentId !== null && known.has(progress.currentId) ? progress.currentId : null
   }
 }
@@ -59,10 +68,18 @@ const isVisible = (content: QuizContent, progress: Progress, id: string): boolea
   visibleQuestions(content, progress).some((question) => question.id === id)
 
 /** Answers a question. A question keeps its first answer. */
-export const answer = (progress: Progress, id: string, choice: AnswerIndex): Progress =>
-  progress.answers[id] !== undefined
-    ? progress
-    : { ...progress, answers: { ...progress.answers, [id]: choice }, currentId: id }
+export const answer = (progress: Progress, id: string, choice: AnswerIndex, elapsedMs?: number): Progress => {
+  if (progress.answers[id] !== undefined) return progress
+  const nextTimes = elapsedMs === undefined
+    ? progress.timesMs
+    : { ...progress.timesMs, [id]: Math.max(0, Math.round(elapsedMs)) }
+  return {
+    ...progress,
+    answers: { ...progress.answers, [id]: choice },
+    ...(nextTimes !== undefined ? { timesMs: nextTimes } : {}),
+    currentId: id
+  }
+}
 
 /**
  * Opens any question, answered or not. A question outside the chosen
@@ -116,6 +133,27 @@ export const chooseCategory = (content: QuizContent, progress: Progress, categor
   return { ...next, currentId: (nextUnanswered(content, next, null) ?? visibleQuestions(content, next)[0])?.id ?? null }
 }
 
+export interface TimedQuestionStat {
+  readonly number: number
+  readonly title: string
+  readonly elapsedMs: number
+}
+
+export interface TopicStat {
+  readonly topic: string
+  readonly right: number
+  readonly answered: number
+  readonly total: number
+}
+
+export interface CategoryStat {
+  readonly id: CategoryId
+  readonly title: string
+  readonly right: number
+  readonly answered: number
+  readonly total: number
+}
+
 export interface Summary {
   readonly total: number
   readonly answered: number
@@ -124,25 +162,117 @@ export interface Summary {
   readonly rank: Rank
   readonly unanswered: ReadonlyArray<Question>
   readonly done: boolean
+  readonly currentStreak: number
+  readonly bestStreak: number
+  readonly totalTimeMs: number
+  readonly avgTimeMs: number | null
+  readonly fastestRight: TimedQuestionStat | null
+  readonly slowest: TimedQuestionStat | null
+  readonly byTopic: ReadonlyArray<TopicStat>
+  readonly byCategory: ReadonlyArray<CategoryStat>
+  readonly strip: string
 }
 
 export const summarize = (content: QuizContent, progress: Progress): Summary => {
   const questions = visibleQuestions(content, progress)
-  const answered = questions.filter((question) => progress.answers[question.id] !== undefined)
-  const right = answered.filter((question) => progress.answers[question.id] === question.answer).length
+  const times = progress.timesMs ?? {}
+  let answeredCount = 0
+  let right = 0
+  let currentStreak = 0
+  let bestStreak = 0
+  let totalTimeMs = 0
+  let timedCount = 0
+  let fastestRight: TimedQuestionStat | null = null
+  let slowest: TimedQuestionStat | null = null
+  const unanswered: Array<Question> = []
+  const topicMap = new Map<string, { right: number; answered: number; total: number }>()
+  const stripParts: Array<string> = []
+
+  for (const question of questions) {
+    const topicName = content.topics[question.topic] ?? String(question.topic)
+    const topicEntry = topicMap.get(topicName) ?? { right: 0, answered: 0, total: 0 }
+    topicEntry.total += 1
+
+    const picked = progress.answers[question.id]
+    if (picked === undefined) {
+      unanswered.push(question)
+      stripParts.push("⬜")
+      topicMap.set(topicName, topicEntry)
+      continue
+    }
+
+    answeredCount += 1
+    topicEntry.answered += 1
+    const isRight = picked === question.answer
+    if (isRight) {
+      right += 1
+      topicEntry.right += 1
+      currentStreak += 1
+      bestStreak = Math.max(bestStreak, currentStreak)
+      stripParts.push("🟩")
+    } else {
+      currentStreak = 0
+      stripParts.push("🟥")
+    }
+    topicMap.set(topicName, topicEntry)
+
+    const elapsed = times[question.id]
+    if (elapsed !== undefined) {
+      totalTimeMs += elapsed
+      timedCount += 1
+      const stat: TimedQuestionStat = { number: numberOf(content, question.id), title: question.title, elapsedMs: elapsed }
+      if (isRight && (fastestRight === null || elapsed < fastestRight.elapsedMs)) fastestRight = stat
+      if (slowest === null || elapsed > slowest.elapsedMs) slowest = stat
+    }
+  }
+
+  const byTopic: Array<TopicStat> = [...topicMap.entries()].map(([topic, data]) => ({
+    topic,
+    right: data.right,
+    answered: data.answered,
+    total: data.total
+  }))
+
+  const byCategory: Array<CategoryStat> = content.categories.map((category) => {
+    const inCategory = questions.filter((q) => q.category === category.id)
+    const catAnswered = inCategory.filter((q) => progress.answers[q.id] !== undefined)
+    const catRight = catAnswered.filter((q) => progress.answers[q.id] === q.answer).length
+    return {
+      id: category.id,
+      title: category.title,
+      right: catRight,
+      answered: catAnswered.length,
+      total: inCategory.length
+    }
+  }).filter((entry) => entry.total > 0)
+
   const percent = percentage(right, questions.length)
   return {
     total: questions.length,
-    answered: answered.length,
+    answered: answeredCount,
     right,
     percent,
     rank: rankFor(percent),
-    unanswered: questions.filter((question) => progress.answers[question.id] === undefined),
-    done: answered.length === questions.length
+    unanswered,
+    done: answeredCount === questions.length,
+    currentStreak,
+    bestStreak,
+    totalTimeMs,
+    avgTimeMs: timedCount === 0 ? null : Math.round(totalTimeMs / timedCount),
+    fastestRight,
+    slowest,
+    byTopic,
+    byCategory,
+    strip: stripParts.join("")
   }
 }
 
 /** The text "copy my score" puts on the clipboard. */
-export const scoreText = (summary: Summary, categoryLabel: string, url: string): string =>
-  `I scored ${summary.right}/${summary.total} (${summary.percent}%) on the Contentstack Footgun Quiz ` +
-  `(${categoryLabel}): ${summary.rank.title}. ${url}`
+export const scoreText = (summary: Summary, categoryLabel: string, url: string): string => {
+  const speed = summary.avgTimeMs === null ? "" : ` · avg ${(summary.avgTimeMs / 1000).toFixed(1)}s`
+  return [
+    `Contentstack Footgun Quiz (${categoryLabel}): ${summary.right}/${summary.total} (${summary.percent}%)${speed} — ${summary.rank.title}`,
+    summary.strip,
+    url
+  ].join("\n")
+}

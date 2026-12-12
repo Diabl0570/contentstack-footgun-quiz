@@ -2,7 +2,8 @@ import { Clock, Effect, Schema, Stream } from "effect"
 import { Command } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { proofKindLabel } from "../../domain/Content.ts"
-import type { OpenQuestion, PhaseView, Revealed, StandingView } from "../../domain/LobbyView.ts"
+import type { GameStats, LiveResponse, OpenQuestion, PhaseView, Revealed, StandingView } from "../../domain/LobbyView.ts"
+import { percentage } from "../../domain/Rank.ts"
 import { ClientMessage } from "../../protocol/Protocol.ts"
 import { type ConnectionEvent, LobbyConnection } from "../services/LobbyConnection.ts"
 import { LETTERS, markup, proofBlock } from "../ui/views.ts"
@@ -42,20 +43,70 @@ export const ticks = <Msg>(toMessage: (now: number) => Msg) =>
 export const secondsLeft = (deadline: number, now: number, offset: number): number =>
   Math.max(0, Math.ceil((deadline - (now + offset)) / 1000))
 
+const initialsOf = (name: string): string => {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase()
+  return (parts[0]?.slice(0, 2) ?? "?").toUpperCase()
+}
+
 export const countdown = <M>(h: Html.H<M>, options: {
   readonly deadline: number
   readonly startedAt: number
   readonly now: number
   readonly offset: number
+  readonly activity?: ReadonlyArray<LiveResponse> | undefined
+  readonly highlight?: string | undefined
 }) => {
   const total = Math.max(1, options.deadline - options.startedAt)
+  const totalSec = Math.round(total / 1000)
   const left = secondsLeft(options.deadline, options.now, options.offset)
   const fraction = Math.min(1, Math.max(0, (options.deadline - (options.now + options.offset)) / total))
+  const activity = options.activity ?? []
+  let lastPos = -100
+  let alt = false
+
   return h.div.class("countdown", left <= 5 && "is-low").children(
     h.span.class("countdown-number").attr("aria-hidden", "true").children(String(left)),
     h.span.class("sr-only").children(`${left} seconds left`),
-    h.div.class("countdown-bar").attr("aria-hidden", "true").children(
-      h.span.style({ transform: `scaleX(${fraction.toFixed(3)})` })
+    h.div.class("countdown-track").children(
+      h.div.class("countdown-timeline").children(
+        h.div.class("countdown-bar").attr("aria-hidden", "true").children(
+          h.span.style({ transform: `scaleX(${fraction.toFixed(3)})` })
+        ),
+        activity.length === 0
+          ? null
+          : h.ol.class("timeline-marks").attr("aria-label", "When players answered").children(
+            activity.map((item, index) => {
+              const pos = Math.min(98, Math.max(2, (item.elapsedMs / total) * 100))
+              if (pos - lastPos < 6) alt = !alt
+              else alt = false
+              lastPos = pos
+              const label = `${item.name} answered in ${formatSeconds(item.elapsedMs)}${
+                item.switches > 0 ? ` (switched ${item.switches}x)` : ""
+              }`
+              return h.li
+                .key(item.playerId)
+                .class(
+                  "timeline-mark",
+                  index === 0 && "is-first",
+                  item.playerId === options.highlight && "is-you",
+                  item.switches > 0 && "is-switched",
+                  alt && "is-alt"
+                )
+                .style({ left: `${pos.toFixed(2)}%` })
+                .attr("title", label)
+                .children(
+                  h.span.class("mark-pin").attr("aria-hidden", "true").children(initialsOf(item.name)),
+                  h.span.class("sr-only").children(label)
+                )
+            })
+          )
+      ),
+      h.div.class("timeline-scale").attr("aria-hidden", "true").children(
+        h.span.children("0 s"),
+        h.span.children(`${Math.round(totalSec / 2)} s`),
+        h.span.children(`${totalSec} s`)
+      )
     )
   )
 }
@@ -91,6 +142,112 @@ export const optionBoard = <M>(h: Html.H<M>, question: OpenQuestion, revealed: R
   )
 }
 
+export const formatSeconds = (ms: number): string => {
+  const clamped = Math.max(0, ms)
+  if (clamped >= 60_000) {
+    const totalSeconds = Math.round(clamped / 1000)
+    const minutes = Math.floor(totalSeconds / 60)
+    const seconds = totalSeconds % 60
+    return `${minutes}m ${String(seconds).padStart(2, "0")}s`
+  }
+  return `${(clamped / 1000).toFixed(1)} s`
+}
+
+/** Real-time room activity while a question is open: who locked in, how fast, and switches — never their choice. */
+export const livePulse = <M>(h: Html.H<M>, options: {
+  readonly answered: number
+  readonly expected: number
+  readonly switches: number
+  readonly avgElapsedMs: number | null
+  readonly activity: ReadonlyArray<LiveResponse>
+  readonly standings: ReadonlyArray<StandingView>
+  readonly highlight?: string | undefined
+  readonly pressure?: boolean | undefined
+}) => {
+  const denominator = Math.max(1, options.expected)
+  const ratio = Math.min(1, options.answered / denominator)
+  const answeredIds = new Set<string>(options.activity.map((item) => item.playerId))
+  const waiting = options.standings.filter((player) => player.connected && !answeredIds.has(player.id))
+  const first = options.activity[0]
+  const pressureText = options.pressure && first !== undefined
+    ? options.activity.length === 1
+      ? `${first.name} already locked in at ${formatSeconds(first.elapsedMs)} — hurry for speed points!`
+      : `${options.activity.length} players already locked in (first: ${first.name} at ${formatSeconds(first.elapsedMs)})!`
+    : null
+
+  return h.section.class("live-pulse", pressureText !== null && "is-urgent").attr("aria-label", "Live player activity").children(
+    h.div.class("pulse-head").children(
+      h.span.class("pulse-title").children(
+        h.span.class("pulse-dot").attr("aria-hidden", "true"),
+        `${options.answered} of ${options.expected} locked in`
+      ),
+      h.div.class("pulse-metrics").children(
+        options.avgElapsedMs === null ? null : h.span.class("pulse-metric").children(`avg ${formatSeconds(options.avgElapsedMs)}`),
+        options.switches === 0
+          ? null
+          : h.span.class("pulse-metric", "is-switch").children(
+            `${options.switches} ${options.switches === 1 ? "switch" : "switches"}`
+          )
+      )
+    ),
+    pressureText === null ? null : h.p.class("pulse-pressure").children(pressureText),
+    h.div.class("pulse-bar").attr("aria-hidden", "true").children(
+      h.span.style({ "--fill": ratio.toFixed(3) })
+    ),
+    h.ul.class("pulse-chips").children(
+      options.activity.map((item, index) =>
+        h.li.key(item.playerId).class(
+          "pulse-chip",
+          "is-locked",
+          item.playerId === options.highlight && "is-you",
+          index === 0 && "is-first"
+        ).children(
+          h.span.class("chip-mark").attr("aria-hidden", "true").children("✓"),
+          h.span.class("chip-name").children(item.name),
+          h.span.class("chip-time").children(formatSeconds(item.elapsedMs)),
+          index === 0 ? h.span.class("chip-tag", "is-first").children("First") : null,
+          item.switches > 0
+            ? h.span.class("chip-tag", "is-switch").children(item.switches === 1 ? "switched" : `switched ×${item.switches}`)
+            : null
+        )
+      ),
+      waiting.map((player) =>
+        h.li.key(`wait:${player.id}`).class("pulse-chip", "is-waiting", player.id === options.highlight && "is-you").children(
+          h.span.class("chip-name").children(player.name),
+          h.span.class("chip-time").children("thinking…")
+        )
+      )
+    )
+  )
+}
+
+export const revealStats = <M>(h: Html.H<M>, revealed: Revealed) => {
+  const accuracy = revealed.answeredCount === 0 ? 0 : percentage(revealed.correctCount, revealed.answeredCount)
+  return h.div.class("stat-grid").attr("aria-label", "Round statistics").children(
+    h.div.class("stat-tile").children(
+      h.span.class("stat-label").children("Accuracy"),
+      h.strong.class("stat-value").children(`${accuracy}%`),
+      h.span.class("stat-sub").children(`${revealed.correctCount} of ${revealed.answeredCount} answered`)
+    ),
+    h.div.class("stat-tile").children(
+      h.span.class("stat-label").children("Avg speed"),
+      h.strong.class("stat-value").children(revealed.avgElapsedMs === null ? "–" : formatSeconds(revealed.avgElapsedMs)),
+      h.span.class("stat-sub").children(
+        revealed.switches === 0
+          ? "no switches"
+          : `${revealed.switches} answer ${revealed.switches === 1 ? "switch" : "switches"}`
+      )
+    ),
+    h.div.class("stat-tile").children(
+      h.span.class("stat-label").children("Fastest right"),
+      h.strong.class("stat-value").children(
+        revealed.fastestCorrect === null ? "Nobody" : formatSeconds(revealed.fastestCorrect.elapsedMs)
+      ),
+      h.span.class("stat-sub").children(revealed.fastestCorrect === null ? "tough footgun" : revealed.fastestCorrect.name)
+    )
+  )
+}
+
 export const revealDetails = <M>(h: Html.H<M>, revealed: Revealed) =>
   h.div.class("feedback", "reveal").children(
     h.div.class("verdict").children(
@@ -113,6 +270,8 @@ export const scoreboard = <M>(h: Html.H<M>, standings: ReadonlyArray<StandingVie
   readonly highlight?: string | undefined
   readonly limit?: number | undefined
   readonly label?: string | undefined
+  readonly questionCount?: number | undefined
+  readonly showRoundDelta?: boolean | undefined
 }) =>
   h.div.class("scoreboard").children(
     h.h3.class("section-label").children(options.label ?? "Scoreboard"),
@@ -120,17 +279,90 @@ export const scoreboard = <M>(h: Html.H<M>, standings: ReadonlyArray<StandingVie
       standings.slice(0, options.limit ?? standings.length).map((standing) =>
         h.li.key(standing.id).class(standing.id === options.highlight && "is-you", !standing.connected && "is-away")
           .children(
-            h.span.class("place").children(`${standing.place}.`),
+            h.span.class("place").children(
+              `${standing.place}.`,
+              options.showRoundDelta && standing.placeDelta !== 0
+                ? h.span.class("rank-delta", standing.placeDelta > 0 ? "is-up" : "is-down").children(
+                  standing.placeDelta > 0 ? `↑${standing.placeDelta}` : `↓${Math.abs(standing.placeDelta)}`
+                )
+                : null
+            ),
             h.span.class("name").children(
               standing.name,
+              standing.streak >= 2
+                ? h.span.class("streak-pill").attr("title", `${standing.streak} right in a row`).children(`🔥 ${standing.streak}`)
+                : null,
               standing.id === options.highlight ? h.span.class("sr-only").children(" (you)") : null,
               standing.connected ? null : h.span.class("away").children(" · away")
+            ),
+            h.span.class("standing-meta").children(
+              options.questionCount === undefined
+                ? null
+                : h.span.class("meta-chip").children(`${standing.correctCount}/${options.questionCount}`),
+              standing.avgElapsedMs === null
+                ? null
+                : h.span.class("meta-chip").children(formatSeconds(standing.avgElapsedMs)),
+              options.showRoundDelta && standing.lastPoints > 0
+                ? h.span.class("round-gain").children(`+${standing.lastPoints}`)
+                : null
             ),
             h.span.class("points").children(`${standing.score}`, h.span.class("sr-only").children(" points"))
           )
       )
     )
   )
+
+export const awardsBoard = <M>(h: Html.H<M>, stats: GameStats) =>
+  stats.awards.length === 0 && stats.hardestQuestion === null && stats.avgElapsedMs === null
+    ? null
+    : h.div.class("game-recap").children(
+      stats.awards.length === 0
+        ? null
+        : h.div.children(
+          h.h3.class("section-label").children("Awards"),
+          h.ul.class("awards").children(
+            stats.awards.map((award) =>
+              h.li.key(award.id).class("award-card").children(
+                h.span.class("award-title").children(award.title),
+                h.strong.class("award-winner").children(award.winner),
+                h.span.class("award-detail").children(award.detail)
+              )
+            )
+          )
+        ),
+      stats.hardestQuestion === null && stats.easiestQuestion === null && stats.avgElapsedMs === null
+        ? null
+        : h.div.children(
+          h.h3.class("section-label").children("Match highlights"),
+          h.div.class("stat-grid").children(
+            stats.hardestQuestion === null
+              ? null
+              : h.div.class("stat-tile").children(
+                h.span.class("stat-label").children("Biggest trap"),
+                h.strong.class("stat-value").children(`${stats.hardestQuestion.percent}% right`),
+                h.span.class("stat-sub").children(`Q${stats.hardestQuestion.number} · ${stats.hardestQuestion.title}`)
+              ),
+            stats.easiestQuestion === null
+              ? null
+              : h.div.class("stat-tile").children(
+                h.span.class("stat-label").children("Easiest win"),
+                h.strong.class("stat-value").children(`${stats.easiestQuestion.percent}% right`),
+                h.span.class("stat-sub").children(`Q${stats.easiestQuestion.number} · ${stats.easiestQuestion.title}`)
+              ),
+            stats.avgElapsedMs === null
+              ? null
+              : h.div.class("stat-tile").children(
+                h.span.class("stat-label").children("Room speed"),
+                h.strong.class("stat-value").children(formatSeconds(stats.avgElapsedMs)),
+                h.span.class("stat-sub").children(
+                  stats.totalSwitches === 0
+                    ? "0 mind changes"
+                    : `${stats.totalSwitches} total ${stats.totalSwitches === 1 ? "switch" : "switches"}`
+                )
+              )
+          )
+        )
+    )
 
 export const podium = <M>(h: Html.H<M>, standings: ReadonlyArray<StandingView>) =>
   h.ol.class("podium").attr("aria-label", "Podium").children(

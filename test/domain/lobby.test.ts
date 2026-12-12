@@ -107,11 +107,31 @@ describe("Lobby: host-only commands", () => {
 })
 
 describe("Lobby: answering", () => {
-  it("a player answers once", () => {
-    const lobby = inQuestion().and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: 1 }, T0 + 2000)
-    lobby
-      .when({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: 2 }, T0 + 3000)
-      .thenRejected("AlreadyAnswered")
+  it("a player can switch answers before the reveal, updating time and switch count", () => {
+    const initial = wrong(first.answer)
+    const lobby = inQuestion().and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: initial }, T0 + 2000)
+    // Picking the same choice again is a no-op.
+    lobby.when({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: initial }, T0 + 2500).thenEvents()
+    // Switching to another choice updates choice, elapsedMs and switches.
+    const [switched] = lobby
+      .when({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: first.answer }, T0 + 6000)
+      .thenEvents("AnswerSubmitted")
+    assert.strictEqual(switched?._tag === "AnswerSubmitted" && switched.switches, 1)
+    assert.strictEqual(switched?._tag === "AnswerSubmitted" && switched.elapsedMs, 6000)
+
+    const revealed = lobby
+      .and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: first.answer }, T0 + 6000)
+      .when({ _tag: "RevealNow", actor: host }, T0 + 8000)
+      .thenState()!
+    const view = playerView(quiz, revealed, playerId("ada"), T0 + 8000)!
+    assert.strictEqual(view.me.result?.correct, true)
+    assert.strictEqual(view.me.result?.elapsedMs, 6000)
+    assert.strictEqual(view.me.result?.switches, 1)
+    assert.strictEqual(view.me.result?.switchedOutcome, "saved")
+    // Scored at the 6 s switch time, not the 2 s first click: 500 + 500 * 0.8
+    assert.strictEqual(view.me.result?.points, 900)
+    assert.strictEqual(view.me.result?.basePoints, 500)
+    assert.strictEqual(view.me.result?.speedBonus, 400)
   })
 
   it("an answer after the deadline is rejected", () => {
@@ -224,6 +244,50 @@ describe("Lobby: views", () => {
     }
     assert.strictEqual(ada.me.answer, 2)
     assert.strictEqual(lin.me.answer, null)
+    // Live click activity is visible without revealing the choice.
+    assert.strictEqual(ada.phase._tag, "Question")
+    if (ada.phase._tag === "Question") {
+      assert.strictEqual(ada.phase.activity.length, 1)
+      assert.strictEqual(ada.phase.activity[0]?.name, "ada")
+      assert.strictEqual(ada.phase.activity[0]?.elapsedMs, 1000)
+      assert.strictEqual(ada.phase.avgElapsedMs, 1000)
+    }
+  })
+
+  it("tracks streaks, rank movement, and end-of-game awards", () => {
+    const finished = given(
+      facts.created(),
+      facts.joined("ada"),
+      facts.joined("lin"),
+      facts.configured({ category: "field-notes", seconds: 20 })
+    ).and({ _tag: "StartGame", actor: host }, T0)
+    const qs = questionsFor(quiz, "field-notes")
+    for (let index = 0; index < qs.length; index++) {
+      const q = qs[index]!
+      const start = T0 + index * 25_000
+      if (index > 0) finished.and({ _tag: "NextQuestion", actor: host }, start)
+      // Q1: lin is right, ada is wrong. After Q1: ada switches to right on every question and climbs to #1!
+      if (index === 0) {
+        finished
+          .and({ _tag: "SubmitAnswer", actor: asPlayer("lin"), index, choice: q.answer }, start + 2000)
+          .and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index, choice: wrong(q.answer) }, start + 3000)
+      } else {
+        finished
+          .and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index, choice: wrong(q.answer) }, start + 1000)
+          .and({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index, choice: q.answer }, start + 2500)
+          .and({ _tag: "SubmitAnswer", actor: asPlayer("lin"), index, choice: wrong(q.answer) }, start + 4000)
+      }
+    }
+    const endState = finished.when({ _tag: "NextQuestion", actor: host }, T0 + qs.length * 25_000).thenState()!
+    const view = hostView(quiz, endState, T0 + qs.length * 25_000)
+    assert.strictEqual(view.phase._tag, "Finished")
+    if (view.phase._tag !== "Finished") return
+    const ids = view.phase.stats.awards.map((award) => award.id)
+    assert.include(ids, "fastest")
+    assert.include(ids, "streak")
+    assert.include(ids, "comeback")
+    assert.include(ids, "clutch-switch")
+    assert.isNotNull(view.phase.stats.hardestQuestion)
   })
 
   it("the reveal shows the answer, the proof, the spread and each player's result", () => {
@@ -243,6 +307,24 @@ describe("Lobby: views", () => {
 
   it("a player view exists only for players of the lobby", () => {
     assert.isUndefined(playerView(quiz, inQuestion().state!, playerId("stranger"), T0))
+  })
+
+  it("compares hashed networks to detect remote players without exposing network hashes", () => {
+    const lobby = given(facts.created())
+      .and({ _tag: "IdentifyHost", network: "net-office" }, T0)
+      .and({ _tag: "Join", playerId: playerId("local"), name: "Local", token: "t1", network: "net-office" }, T0)
+      .and({ _tag: "Join", playerId: playerId("remote"), name: "Remote", token: "t2", network: "net-home" }, T0)
+      .and({ _tag: "Join", playerId: playerId("unknown"), name: "Unknown", token: "t3" }, T0)
+    const state = lobby.state!
+    const localView = playerView(quiz, state, playerId("local"), T0)!
+    const remoteView = playerView(quiz, state, playerId("remote"), T0)!
+    const unknownView = playerView(quiz, state, playerId("unknown"), T0)!
+    assert.strictEqual(localView.me.sameNetwork, true)
+    assert.strictEqual(remoteView.me.sameNetwork, false)
+    assert.isNull(unknownView.me.sameNetwork)
+    // Network hashes must never leak into views
+    assert.notInclude(JSON.stringify(localView), "net-office")
+    assert.notInclude(JSON.stringify(remoteView), "net-home")
   })
 })
 

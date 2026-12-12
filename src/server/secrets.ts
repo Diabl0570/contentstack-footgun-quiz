@@ -28,3 +28,11 @@ export const sameSecret = (given: string, expected: string): boolean => {
   for (let i = 0; i < b.length; i++) difference |= (a[i] ?? 0) ^ b[i]!
   return difference === 0
 }
+
+/** Opaque per-lobby hash of a client's public IP, so raw IPs are never stored or broadcast. */
+export const hashNetwork = (salt: string, ip: string): Effect.Effect<string> =>
+  Effect.promise(async () => {
+    const data = new TextEncoder().encode(`${salt}:${ip}`)
+    const digest = await crypto.subtle.digest("SHA-256", data)
+    return toBase64Url(new Uint8Array(digest).subarray(0, 12))
+  })

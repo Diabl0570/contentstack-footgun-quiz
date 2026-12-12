@@ -113,4 +113,23 @@ describe("solo progress: categories and results", () => {
     assert.isFalse(summary.done)
     assert.strictEqual(summary.percent, Math.round(100 / fieldNotes.length))
   })
+
+  it("tracks answer times, streaks, and topic breakdowns", () => {
+    let progress = emptyProgress("field-notes")
+    progress = answer(progress, fieldNotes[0]!.id, fieldNotes[0]!.answer, 4200)
+    progress = answer(progress, fieldNotes[1]!.id, fieldNotes[1]!.answer, 1800)
+    progress = answer(progress, fieldNotes[2]!.id, (fieldNotes[2]!.answer + 1) % 4, 9000)
+    const restored = decodeProgress(quiz, encodeProgress(progress))
+    assert.deepStrictEqual(restored, progress)
+
+    const summary = summarize(quiz, restored)
+    assert.strictEqual(summary.bestStreak, 2)
+    assert.strictEqual(summary.currentStreak, 0)
+    assert.strictEqual(summary.totalTimeMs, 15_000)
+    assert.strictEqual(summary.avgTimeMs, 5000)
+    assert.strictEqual(summary.fastestRight?.elapsedMs, 1800)
+    assert.strictEqual(summary.slowest?.elapsedMs, 9000)
+    assert.isAbove(summary.byTopic.length, 0)
+    assert.isTrue(summary.strip.startsWith("🟩🟩🟥"))
+  })
 })

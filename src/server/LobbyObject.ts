@@ -16,15 +16,25 @@ import { quiz } from "../domain/Quiz.ts"
 import { execute, LobbyAlarm, LobbyStore, type Outcome } from "../lobby/LobbyEngine.ts"
 import type { LobbyStatus } from "../protocol/Api.ts"
 import { CloseCode, decodeClientMessage, encodeServerMessage, type ServerMessage } from "../protocol/Protocol.ts"
-import { randomToken, sameSecret } from "./secrets.ts"
+import { hashNetwork, randomToken, sameSecret } from "./secrets.ts"
 
 /** Who a socket belongs to. It is stored on the socket, so it survives hibernation. */
 const SocketIdentity = Schema.TaggedUnion({
-  Pending: {},
-  Host: {},
-  Player: { playerId: PlayerId }
+  Pending: { ipHash: Schema.NullOr(Schema.String) },
+  Host: { ipHash: Schema.NullOr(Schema.String) },
+  Player: { playerId: PlayerId, ipHash: Schema.NullOr(Schema.String) }
 })
 type SocketIdentity = typeof SocketIdentity.Type
+
+const clientIpOf = (headers: Record<string, string | undefined>): string | null => {
+  const cf = headers["cf-connecting-ip"]?.trim()
+  if (cf) return cf
+  const xff = headers["x-forwarded-for"]?.split(",")[0]?.trim()
+  if (xff) return xff
+  const real = headers["x-real-ip"]?.trim()
+  if (real) return real
+  return null
+}
 
 const STATE_KEY = "lobby"
 const decodeStored = Schema.decodeUnknownResult(LobbyState)
@@ -82,7 +92,7 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
 
       const identityOf = (socket: Cloudflare.WebSocket): Effect.Effect<SocketIdentity> =>
         socket.getAttachment(SocketIdentity).pipe(
-          Effect.orElseSucceed((): SocketIdentity => ({ _tag: "Pending" }))
+          Effect.orElseSucceed((): SocketIdentity => ({ _tag: "Pending", ipHash: null }))
         )
 
       const reject = (socket: Cloudflare.WebSocket, rejection: LobbyRejection) =>
@@ -172,11 +182,14 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
           if (request.headers.upgrade?.toLowerCase() !== "websocket") {
             return HttpServerResponse.text("Expected a WebSocket upgrade.", { status: 426 })
           }
-          if ((yield* store.load) === undefined) {
+          const lobby = yield* store.load
+          if (lobby === undefined) {
             return HttpServerResponse.text("This lobby does not exist.", { status: 404 })
           }
+          const ip = clientIpOf(request.headers)
+          const ipHash = ip === null ? null : yield* hashNetwork(lobby.code, ip)
           const [response, socket] = yield* Cloudflare.upgrade()
-          yield* socket.setAttachment(SocketIdentity, { _tag: "Pending" }).pipe(Effect.orDie)
+          yield* socket.setAttachment(SocketIdentity, { _tag: "Pending", ipHash }).pipe(Effect.orDie)
           return response
         }),
 
@@ -204,33 +217,44 @@ export default class Lobby extends Cloudflare.DurableObject<Lobby>()(
                 yield* send(socket, { _tag: "Rejected", code: "NotHost", message: "This host link is not valid." })
                 return yield* socket.close(CloseCode.forbidden, "wrong host token")
               }
-              yield* welcome(socket, { _tag: "Host" }, null)
-              return yield* broadcast(lobby)
+              yield* welcome(socket, { _tag: "Host", ipHash: identity.ipHash }, null)
+              const identified = yield* run({ _tag: "IdentifyHost", network: identity.ipHash }).pipe(Effect.option)
+              return yield* broadcast(identified._tag === "Some" ? identified.value.state : lobby)
             }
 
             case "Join": {
               if (identity._tag !== "Pending") return yield* protocolError(socket, "This socket has already joined.")
               const playerId = PlayerId.make(yield* randomToken(12))
               const token = yield* randomToken(24)
-              const joined = yield* run({ _tag: "Join", playerId, name: incoming.name, token }).pipe(
+              const joined = yield* run({
+                _tag: "Join",
+                playerId,
+                name: incoming.name,
+                token,
+                network: identity.ipHash
+              }).pipe(
                 Effect.tapError((rejection) => reject(socket, rejection)),
                 Effect.option
               )
               if (joined._tag === "None") return
-              yield* welcome(socket, { _tag: "Player", playerId }, token)
+              yield* welcome(socket, { _tag: "Player", playerId, ipHash: identity.ipHash }, token)
               return yield* broadcast(joined.value.state)
             }
 
             case "Rejoin": {
               if (identity._tag !== "Pending") return yield* protocolError(socket, "This socket has already joined.")
-              const rejoined = yield* run({ _tag: "Rejoin", token: incoming.playerToken }).pipe(
+              const rejoined = yield* run({
+                _tag: "Rejoin",
+                token: incoming.playerToken,
+                network: identity.ipHash
+              }).pipe(
                 Effect.tapError((rejection) => reject(socket, rejection)),
                 Effect.option
               )
               if (rejoined._tag === "None") return
               const event = rejoined.value.events[0]
               if (event?._tag !== "PlayerReconnected") return
-              yield* welcome(socket, { _tag: "Player", playerId: event.playerId }, incoming.playerToken)
+              yield* welcome(socket, { _tag: "Player", playerId: event.playerId, ipHash: identity.ipHash }, incoming.playerToken)
               return yield* broadcast(rejoined.value.state)
             }
 

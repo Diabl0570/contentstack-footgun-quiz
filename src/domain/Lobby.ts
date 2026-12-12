@@ -1,6 +1,6 @@
 import { Result, Schema } from "effect"
 import { AnswerIndex, CategoryChoice, type QuizContent, questionsFor } from "./Content.ts"
-import { pointsFor } from "./Scoring.ts"
+import { pointsBreakdown, rankStandings } from "./Scoring.ts"
 
 // ---------------------------------------------------------------------------
 // Identifiers and limits
@@ -47,26 +47,76 @@ export const Player = Schema.Struct({
   joinedAt: Schema.Finite,
   score: Schema.Int,
   /** The sum of answer times over revealed questions; a missing answer counts the full limit. */
-  answerTimeMs: Schema.Finite
+  answerTimeMs: Schema.Finite,
+  /** Questions the player actually submitted an answer to. */
+  answeredCount: Schema.Int,
+  /** Sum of elapsed times for submitted answers only, for average speed display. */
+  answeredTimeMs: Schema.Finite,
+  correctCount: Schema.Int,
+  streak: Schema.Int,
+  bestStreak: Schema.Int,
+  switches: Schema.Int,
+  savedSwitches: Schema.Int,
+  previousPlace: Schema.NullOr(Schema.Int),
+  firstPlace: Schema.NullOr(Schema.Int),
+  /** Opaque per-lobby hash of the player's public IP, used only to compare with the host. */
+  network: Schema.NullOr(Schema.String)
 })
 export type Player = typeof Player.Type
 
 export const SubmittedAnswer = Schema.Struct({
   choice: AnswerIndex,
-  elapsedMs: Schema.Finite
+  firstChoice: AnswerIndex,
+  elapsedMs: Schema.Finite,
+  switches: Schema.Int
 })
 export type SubmittedAnswer = typeof SubmittedAnswer.Type
 
 export const RevealReason = Schema.Literals(["deadline", "all-answered", "host"])
 export type RevealReason = typeof RevealReason.Type
 
+export const SwitchedOutcome = Schema.Literals(["none", "saved", "overthought", "still-wrong"])
+export type SwitchedOutcome = typeof SwitchedOutcome.Type
+
 export const PlayerResult = Schema.Struct({
   choice: Schema.NullOr(AnswerIndex),
+  firstChoice: Schema.NullOr(AnswerIndex),
   correct: Schema.Boolean,
   points: Schema.Int,
-  elapsedMs: Schema.Finite
+  basePoints: Schema.Int,
+  speedBonus: Schema.Int,
+  elapsedMs: Schema.Finite,
+  switches: Schema.Int,
+  switchedOutcome: SwitchedOutcome
 })
 export type PlayerResult = typeof PlayerResult.Type
+
+export const FastestPick = Schema.Struct({
+  playerId: PlayerId,
+  name: Schema.String,
+  elapsedMs: Schema.Finite
+})
+export type FastestPick = typeof FastestPick.Type
+
+export const BuzzerPick = Schema.Struct({
+  playerId: PlayerId,
+  name: Schema.String,
+  remainingMs: Schema.Finite
+})
+export type BuzzerPick = typeof BuzzerPick.Type
+
+export const RoundSummary = Schema.Struct({
+  index: Schema.Int,
+  questionId: Schema.String,
+  answeredCount: Schema.Int,
+  correctCount: Schema.Int,
+  avgElapsedMs: Schema.NullOr(Schema.Finite),
+  fastestCorrect: Schema.NullOr(FastestPick),
+  buzzerBeater: Schema.NullOr(BuzzerPick),
+  switches: Schema.Int,
+  limitMs: Schema.Finite
+})
+export type RoundSummary = typeof RoundSummary.Type
 
 export const Distribution = Schema.Tuple([Schema.Int, Schema.Int, Schema.Int, Schema.Int])
 export type Distribution = typeof Distribution.Type
@@ -87,7 +137,8 @@ export const Phase = Schema.TaggedUnion({
     index: Schema.Int,
     reason: RevealReason,
     distribution: Distribution,
-    results: Schema.Record(Schema.String, PlayerResult)
+    results: Schema.Record(Schema.String, PlayerResult),
+    summary: RoundSummary
   },
   Finished: {}
 })
@@ -96,11 +147,13 @@ export type Phase = typeof Phase.Type
 export const LobbyState = Schema.Struct({
   code: LobbyCode,
   hostToken: Schema.String,
+  hostNetwork: Schema.NullOr(Schema.String),
   createdAt: Schema.Finite,
   lastActivityAt: Schema.Finite,
   settings: Settings,
   players: Schema.Array(Player),
   questions: Schema.Array(GameQuestion),
+  history: Schema.Array(RoundSummary),
   phase: Phase
 })
 export type LobbyState = typeof LobbyState.Type
@@ -117,8 +170,17 @@ export type Actor = typeof Actor.Type
 
 export const LobbyCommand = Schema.TaggedUnion({
   CreateLobby: { code: LobbyCode, hostToken: Schema.String },
-  Join: { playerId: PlayerId, name: Schema.String, token: Schema.String },
-  Rejoin: { token: Schema.String },
+  IdentifyHost: { network: Schema.NullOr(Schema.String) },
+  Join: {
+    playerId: PlayerId,
+    name: Schema.String,
+    token: Schema.String,
+    network: Schema.optionalKey(Schema.NullOr(Schema.String))
+  },
+  Rejoin: {
+    token: Schema.String,
+    network: Schema.optionalKey(Schema.NullOr(Schema.String))
+  },
   Disconnect: { playerId: PlayerId },
   Configure: { actor: Actor, settings: Settings },
   StartGame: { actor: Actor },
@@ -136,8 +198,19 @@ export type LobbyCommand = typeof LobbyCommand.Type
 
 export const LobbyEvent = Schema.TaggedUnion({
   LobbyCreated: { code: LobbyCode, hostToken: Schema.String, at: Schema.Finite },
-  PlayerJoined: { playerId: PlayerId, name: Schema.String, token: Schema.String, at: Schema.Finite },
-  PlayerReconnected: { playerId: PlayerId, at: Schema.Finite },
+  HostIdentified: { network: Schema.NullOr(Schema.String), at: Schema.Finite },
+  PlayerJoined: {
+    playerId: PlayerId,
+    name: Schema.String,
+    token: Schema.String,
+    network: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    at: Schema.Finite
+  },
+  PlayerReconnected: {
+    playerId: PlayerId,
+    network: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    at: Schema.Finite
+  },
   PlayerDisconnected: { playerId: PlayerId, at: Schema.Finite },
   GameConfigured: { settings: Settings, at: Schema.Finite },
   GameStarted: { questions: Schema.Array(GameQuestion), at: Schema.Finite },
@@ -146,7 +219,9 @@ export const LobbyEvent = Schema.TaggedUnion({
     playerId: PlayerId,
     index: Schema.Int,
     choice: AnswerIndex,
+    firstChoice: AnswerIndex,
     elapsedMs: Schema.Finite,
+    switches: Schema.Int,
     at: Schema.Finite
   },
   QuestionRevealed: {
@@ -154,6 +229,7 @@ export const LobbyEvent = Schema.TaggedUnion({
     reason: RevealReason,
     distribution: Distribution,
     results: Schema.Record(Schema.String, PlayerResult),
+    summary: RoundSummary,
     limitMs: Schema.Finite,
     at: Schema.Finite
   },
@@ -179,7 +255,6 @@ export class LobbyFull extends Schema.TaggedError<LobbyFull>()("LobbyFull", { ma
 export class GameAlreadyStarted extends Schema.TaggedError<GameAlreadyStarted>()("GameAlreadyStarted", {}) {}
 export class NoPlayers extends Schema.TaggedError<NoPlayers>()("NoPlayers", {}) {}
 export class NoQuestions extends Schema.TaggedError<NoQuestions>()("NoQuestions", {}) {}
-export class AlreadyAnswered extends Schema.TaggedError<AlreadyAnswered>()("AlreadyAnswered", {}) {}
 export class QuestionClosed extends Schema.TaggedError<QuestionClosed>()("QuestionClosed", {}) {}
 export class QuestionStillOpen extends Schema.TaggedError<QuestionStillOpen>()("QuestionStillOpen", {}) {}
 export class NotPlaying extends Schema.TaggedError<NotPlaying>()("NotPlaying", {}) {}
@@ -196,7 +271,6 @@ export type LobbyRejection =
   | GameAlreadyStarted
   | NoPlayers
   | NoQuestions
-  | AlreadyAnswered
   | QuestionClosed
   | QuestionStillOpen
   | NotPlaying
@@ -213,7 +287,6 @@ export const RejectionCode = Schema.Literals([
   "GameAlreadyStarted",
   "NoPlayers",
   "NoQuestions",
-  "AlreadyAnswered",
   "QuestionClosed",
   "QuestionStillOpen",
   "NotPlaying"
@@ -244,8 +317,6 @@ export const describeRejection = (rejection: LobbyRejection): string => {
       return "Wait for at least one player to join."
     case "NoQuestions":
       return "This category has no questions."
-    case "AlreadyAnswered":
-      return "You already answered this question."
     case "QuestionClosed":
       return "Time is up for this question."
     case "QuestionStillOpen":
@@ -271,32 +342,93 @@ const connectedPlayers = (state: LobbyState): ReadonlyArray<Player> =>
 
 type QuestionPhase = Extract<Phase, { readonly _tag: "Question" }>
 
+const switchedOutcomeOf = (
+  answer: SubmittedAnswer,
+  rightAnswer: AnswerIndex
+): SwitchedOutcome => {
+  if (answer.switches === 0) return "none"
+  const finalRight = answer.choice === rightAnswer
+  const firstRight = answer.firstChoice === rightAnswer
+  if (finalRight && !firstRight) return "saved"
+  if (!finalRight && firstRight) return "overthought"
+  return finalRight ? "none" : "still-wrong"
+}
+
 /** Scores the open question and builds the event that reveals it. */
 const revealEvent = (state: LobbyState, phase: QuestionPhase, reason: RevealReason, now: number): LobbyEvent => {
   const question = state.questions[phase.index]!
   const limitMs = limitMsOf(state)
   const distribution: [number, number, number, number] = [0, 0, 0, 0]
   const results: Record<string, PlayerResult> = {}
+  let answeredCount = 0
+  let correctCount = 0
+  let elapsedSum = 0
+  let switches = 0
+  let fastestCorrect: FastestPick | null = null
+  let buzzerBeater: BuzzerPick | null = null
+
   for (const player of state.players) {
     const answer = phase.answers[player.id]
     if (answer === undefined) {
-      results[player.id] = { choice: null, correct: false, points: 0, elapsedMs: limitMs }
+      results[player.id] = {
+        choice: null,
+        firstChoice: null,
+        correct: false,
+        points: 0,
+        basePoints: 0,
+        speedBonus: 0,
+        elapsedMs: limitMs,
+        switches: 0,
+        switchedOutcome: "none"
+      }
       continue
     }
+    const elapsedMs = Math.min(Math.max(answer.elapsedMs, 0), limitMs)
     distribution[answer.choice] = distribution[answer.choice]! + 1
+    answeredCount += 1
+    elapsedSum += elapsedMs
+    switches += answer.switches
     const correct = answer.choice === question.answer
+    const breakdown = pointsBreakdown({ correct, elapsedMs, limitMs })
+    if (correct) {
+      correctCount += 1
+      if (fastestCorrect === null || elapsedMs < fastestCorrect.elapsedMs) {
+        fastestCorrect = { playerId: player.id, name: player.name, elapsedMs }
+      }
+      const remainingMs = Math.max(0, limitMs - elapsedMs)
+      if (buzzerBeater === null || remainingMs < buzzerBeater.remainingMs) {
+        buzzerBeater = { playerId: player.id, name: player.name, remainingMs }
+      }
+    }
     results[player.id] = {
       choice: answer.choice,
+      firstChoice: answer.firstChoice,
       correct,
-      points: pointsFor({ correct, elapsedMs: answer.elapsedMs, limitMs }),
-      elapsedMs: Math.min(answer.elapsedMs, limitMs)
+      points: breakdown.points,
+      basePoints: breakdown.basePoints,
+      speedBonus: breakdown.speedBonus,
+      elapsedMs,
+      switches: answer.switches,
+      switchedOutcome: switchedOutcomeOf(answer, question.answer)
     }
+  }
+  const summary: RoundSummary = {
+    index: phase.index,
+    questionId: question.id,
+    answeredCount,
+    correctCount,
+    avgElapsedMs: answeredCount === 0 ? null : Math.round(elapsedSum / answeredCount),
+    fastestCorrect,
+    buzzerBeater,
+    switches,
+    limitMs
   }
   return LobbyEvent.cases.QuestionRevealed.make({
     index: phase.index,
     reason,
     distribution,
     results,
+    summary,
     limitMs,
     at: now
   })
@@ -329,6 +461,11 @@ export const makeDecide = (content: QuizContent) =>
   if (state === undefined) return reject(new LobbyNotFound())
 
   switch (command._tag) {
+    case "IdentifyHost": {
+      if (command.network === state.hostNetwork) return accept()
+      return accept(LobbyEvent.cases.HostIdentified.make({ network: command.network, at: now }))
+    }
+
     case "Join": {
       if (state.phase._tag !== "Lobby") return reject(new GameAlreadyStarted())
       const name = command.name.trim()
@@ -341,14 +478,26 @@ export const makeDecide = (content: QuizContent) =>
       }
       if (state.players.length >= MAX_PLAYERS) return reject(new LobbyFull({ max: MAX_PLAYERS }))
       return accept(
-        LobbyEvent.cases.PlayerJoined.make({ playerId: command.playerId, name, token: command.token, at: now })
+        LobbyEvent.cases.PlayerJoined.make({
+          playerId: command.playerId,
+          name,
+          token: command.token,
+          ...(command.network !== undefined ? { network: command.network } : {}),
+          at: now
+        })
       )
     }
 
     case "Rejoin": {
       const player = state.players.find((candidate) => candidate.token === command.token)
       if (player === undefined) return reject(new UnknownPlayer())
-      return accept(LobbyEvent.cases.PlayerReconnected.make({ playerId: player.id, at: now }))
+      return accept(
+        LobbyEvent.cases.PlayerReconnected.make({
+          playerId: player.id,
+          ...(command.network !== undefined ? { network: command.network } : {}),
+          at: now
+        })
+      )
     }
 
     case "Disconnect": {
@@ -392,16 +541,24 @@ export const makeDecide = (content: QuizContent) =>
       if (phase._tag !== "Question" || phase.index !== command.index || now > phase.deadline) {
         return reject(new QuestionClosed())
       }
-      if (phase.answers[playerId] !== undefined) return reject(new AlreadyAnswered())
-      const elapsedMs = now - phase.startedAt
+      const previous = phase.answers[playerId]
+      if (previous !== undefined && previous.choice === command.choice) return accept()
+      const firstChoice = previous?.firstChoice ?? command.choice
+      const switches = previous === undefined ? 0 : previous.switches + 1
+      const elapsedMs = Math.max(0, now - phase.startedAt)
       const submitted = LobbyEvent.cases.AnswerSubmitted.make({
         playerId,
         index: phase.index,
         choice: command.choice,
+        firstChoice,
         elapsedMs,
+        switches,
         at: now
       })
-      const answers = { ...phase.answers, [playerId]: { choice: command.choice, elapsedMs } }
+      const answers = {
+        ...phase.answers,
+        [playerId]: { choice: command.choice, firstChoice, elapsedMs, switches }
+      }
       if (everyoneAnswered(connectedPlayers(state), answers)) {
         return accept(submitted, revealEvent(state, { ...phase, answers }, "all-answered", now))
       }
@@ -458,11 +615,13 @@ export const evolve = (state: LobbyState | undefined, event: LobbyEvent): LobbyS
     return {
       code: event.code,
       hostToken: event.hostToken,
+      hostNetwork: null,
       createdAt: event.at,
       lastActivityAt: event.at,
       settings: defaultSettings,
       players: [],
       questions: [],
+      history: [],
       phase: { _tag: "Lobby" }
     }
   }
@@ -470,6 +629,8 @@ export const evolve = (state: LobbyState | undefined, event: LobbyEvent): LobbyS
   const touched: LobbyState = { ...state, lastActivityAt: eventTime(event) }
 
   switch (event._tag) {
+    case "HostIdentified":
+      return { ...touched, hostNetwork: event.network }
     case "PlayerJoined":
       return {
         ...touched,
@@ -482,12 +643,29 @@ export const evolve = (state: LobbyState | undefined, event: LobbyEvent): LobbyS
             connected: true,
             joinedAt: event.at,
             score: 0,
-            answerTimeMs: 0
+            answerTimeMs: 0,
+            answeredCount: 0,
+            answeredTimeMs: 0,
+            correctCount: 0,
+            streak: 0,
+            bestStreak: 0,
+            switches: 0,
+            savedSwitches: 0,
+            previousPlace: null,
+            firstPlace: null,
+            network: event.network ?? null
           }
         ]
       }
     case "PlayerReconnected":
-      return { ...touched, players: updatePlayer(state, event.playerId, (player) => ({ ...player, connected: true })) }
+      return {
+        ...touched,
+        players: updatePlayer(state, event.playerId, (player) => ({
+          ...player,
+          connected: true,
+          network: event.network !== undefined ? event.network : player.network
+        }))
+      }
     case "PlayerDisconnected":
       return {
         ...touched,
@@ -515,27 +693,72 @@ export const evolve = (state: LobbyState | undefined, event: LobbyEvent): LobbyS
         ...touched,
         phase: {
           ...phase,
-          answers: { ...phase.answers, [event.playerId]: { choice: event.choice, elapsedMs: event.elapsedMs } }
+          answers: {
+            ...phase.answers,
+            [event.playerId]: {
+              choice: event.choice,
+              firstChoice: event.firstChoice,
+              elapsedMs: event.elapsedMs,
+              switches: event.switches
+            }
+          }
         }
       }
     }
-    case "QuestionRevealed":
+    case "QuestionRevealed": {
+      const beforePlaces = state.history.length > 0
+        ? new Map(rankStandings(state.players).map((player) => [player.id, player.place]))
+        : null
+      const scoredPlayers = state.players.map((player) => {
+        const result = event.results[player.id]
+        const previousPlace = beforePlaces?.get(player.id) ?? null
+        if (result === undefined) {
+          return {
+            ...player,
+            answerTimeMs: player.answerTimeMs + event.limitMs,
+            streak: 0,
+            previousPlace
+          }
+        }
+        const streak = result.correct ? player.streak + 1 : 0
+        const answered = result.choice !== null
+        return {
+          ...player,
+          score: player.score + result.points,
+          answerTimeMs: player.answerTimeMs + result.elapsedMs,
+          answeredCount: player.answeredCount + (answered ? 1 : 0),
+          answeredTimeMs: player.answeredTimeMs + (answered ? result.elapsedMs : 0),
+          correctCount: player.correctCount + (result.correct ? 1 : 0),
+          streak,
+          bestStreak: Math.max(player.bestStreak, streak),
+          switches: player.switches + result.switches,
+          savedSwitches: player.savedSwitches + (result.switchedOutcome === "saved" ? 1 : 0),
+          previousPlace
+        }
+      })
+      const players = state.history.length === 0
+        ? (() => {
+          const initialPlaces = new Map(rankStandings(scoredPlayers).map((player) => [player.id, player.place]))
+          return scoredPlayers.map((player) => ({
+            ...player,
+            firstPlace: initialPlaces.get(player.id) ?? null
+          }))
+        })()
+        : scoredPlayers
       return {
         ...touched,
-        players: state.players.map((player) => {
-          const result = event.results[player.id]
-          return result === undefined
-            ? { ...player, answerTimeMs: player.answerTimeMs + event.limitMs }
-            : { ...player, score: player.score + result.points, answerTimeMs: player.answerTimeMs + result.elapsedMs }
-        }),
+        players,
+        history: [...state.history, event.summary],
         phase: {
           _tag: "Reveal",
           index: event.index,
           reason: event.reason,
           distribution: event.distribution,
-          results: event.results
+          results: event.results,
+          summary: event.summary
         }
       }
+    }
     case "GameFinished":
       return { ...touched, phase: { _tag: "Finished" } }
     case "LobbyExpired":

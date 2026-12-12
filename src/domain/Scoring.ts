@@ -1,21 +1,34 @@
 export const BASE_POINTS = 500
 export const MAX_SPEED_BONUS = 500
 
+export interface PointsBreakdown {
+  readonly basePoints: number
+  readonly speedBonus: number
+  readonly points: number
+}
+
 /**
  * A right answer gets 500 points plus up to 500 for speed, linear over the
  * time limit: 1000 at once, 500 at the deadline. A wrong or missing answer
  * gets 0.
  */
+export const pointsBreakdown = (input: {
+  readonly correct: boolean
+  readonly elapsedMs: number
+  readonly limitMs: number
+}): PointsBreakdown => {
+  if (!input.correct) return { basePoints: 0, speedBonus: 0, points: 0 }
+  const elapsed = Math.min(Math.max(input.elapsedMs, 0), input.limitMs)
+  const left = input.limitMs <= 0 ? 0 : 1 - elapsed / input.limitMs
+  const speedBonus = Math.round(MAX_SPEED_BONUS * left)
+  return { basePoints: BASE_POINTS, speedBonus, points: BASE_POINTS + speedBonus }
+}
+
 export const pointsFor = (input: {
   readonly correct: boolean
   readonly elapsedMs: number
   readonly limitMs: number
-}): number => {
-  if (!input.correct) return 0
-  const elapsed = Math.min(Math.max(input.elapsedMs, 0), input.limitMs)
-  const left = input.limitMs <= 0 ? 0 : 1 - elapsed / input.limitMs
-  return BASE_POINTS + Math.round(MAX_SPEED_BONUS * left)
-}
+}): number => pointsBreakdown(input).points
 
 export interface Standing {
   readonly id: string
