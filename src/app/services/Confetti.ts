@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 
-export const ConfettiIntensity = Schema.Literals(["burst", "victory"])
+export const ConfettiIntensity = Schema.Literals(["burst", "sweep", "victory"])
 export type ConfettiIntensity = typeof ConfettiIntensity.Type
 
 interface Particle {
@@ -20,14 +20,14 @@ interface Particle {
   maxLife: number
 }
 
-const COLORS = ["#f2b300", "#157347", "#5bcb8f", "#1f6feb", "#6f42c1", "#f28473"] as const
+const COLORS = ["#b08139", "#12675e", "#6fb5a4", "#d9b670"] as const
 
 let canvas: HTMLCanvasElement | null = null
 let rafId: number | null = null
 let particles: Array<Particle> = []
 let lastFrame = 0
 
-const spawn = (originX: number, originY: number, count: number, spreadRad: number, baseAngle: number, power: number) => {
+const spawn = (originX: number, originY: number, count: number, spreadRad: number, baseAngle: number, power: number, duration = 1.15) => {
   for (let i = 0; i < count; i++) {
     const angle = baseAngle + (Math.random() - 0.5) * spreadRad
     const speed = power * (0.45 + Math.random() * 0.75)
@@ -44,7 +44,7 @@ const spawn = (originX: number, originY: number, count: number, spreadRad: numbe
       vt: 5 + Math.random() * 7,
       color: COLORS[i % COLORS.length]!,
       life: 0,
-      maxLife: 1.15 + Math.random() * 0.65
+      maxLife: duration * (1 + Math.random() * 0.35)
     })
   }
 }
@@ -136,11 +136,15 @@ const fireConfetti = (intensity: ConfettiIntensity): void => {
   ensureCanvas()
   const w = window.innerWidth
   const h = window.innerHeight
-  if (intensity === "victory") {
+  if (intensity === "sweep") {
+    for (let i = 0; i < 7; i++) {
+      spawn(w * (i + 0.5) / 7, h * 0.34 + Math.abs(3 - i) * 22, 10, 1.5, -Math.PI / 2, 710, 1)
+    }
+  } else if (intensity === "victory") {
     spawn(w * 0.18, h * 0.62, 55, Math.PI * 0.55, -Math.PI * 0.36, 980)
     spawn(w * 0.82, h * 0.62, 55, Math.PI * 0.55, -Math.PI * 0.64, 980)
   } else {
-    spawn(w * 0.5, h * 0.42, 52, Math.PI * 0.85, -Math.PI * 0.5, 780)
+    spawn(w * 0.5, h * 0.42, 18, Math.PI * 0.85, -Math.PI * 0.5, 490, 0.52)
   }
   if (rafId === null) {
     lastFrame = performance.now()

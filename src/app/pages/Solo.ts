@@ -27,6 +27,7 @@ import { QuizStorage } from "../services/QuizStorage.ts"
 import { formatSeconds } from "../live/live.ts"
 import { percentage } from "../../domain/Rank.ts"
 import {
+  actionButton,
   UiAlertDialog,
   UiAlertDialogBackdrop,
   UiAlertDialogClose,
@@ -38,7 +39,7 @@ import {
   UiSegmentedControlIndicator,
   UiSegmentedControlItem
 } from "../ui/sdk.ts"
-import { answerList, LETTERS, liveRegion, markup, plain, proofBlock, rankLadder, verdictStatus } from "../ui/views.ts"
+import { answerList, LETTERS, liveRegion, localeSetup, markup, plain, proofBlock, rankLadder, verdictStatus } from "../ui/views.ts"
 
 export const SoloMessage = UiSchema.TaggedEnum({
   LoadedProgress: { stored: Schema.NullOr(Schema.String), durable: Schema.Boolean },
@@ -361,11 +362,7 @@ export const SoloNoDeps = Html.component({
 
     return h.div.class("solo").children(
       h.header.class("intro").children(
-        h.p.class("eyebrow").children("Solo · self-paced"),
-        h.h1.children("Contentstack ", h.span.class("mark").children("Footgun"), " Quiz"),
-        h.p.class("lede").children(
-          "Fifteen questions about the Contentstack behaviour that surprises engineers and editors. The jokes are in the wrong answers. The facts are real, and every answer shows its proof."
-        ),
+        h.h1.children("Solo quiz"),
         h.p.class("facts").children(
           h.span.children(`${visible.length} questions`),
           h.span.children(`${summarize(quiz, progress).answered} answered`),
@@ -374,8 +371,9 @@ export const SoloNoDeps = Html.component({
       ),
       categoryControl,
       storageNote,
-      navigator,
+      question === undefined ? null : localeSetup(h, "intro"),
       h.main.children(main),
+      navigator,
       liveRegion(h, model.announcement)
     )
   }
@@ -408,7 +406,7 @@ const startOverDialog = <M extends SoloMessage>(h: Html.H<M>) =>
       ),
       h.div.class("dialog-actions").children(
         UiAlertDialogClose(h).children(h.button.attr("type", "button").class("btn", "btn-quiet").children("Keep my answers")),
-        UiAlertDialogClose(h).attr("value", "confirm").children(
+        UiAlertDialogClose(h).attr("data-agent-confirm", "Clear all solo answers").attr("value", "confirm").children(
           h.button.attr("type", "button").class("btn").on("click", SoloMessage.ConfirmedStartOver() as M).children(
             "Clear and start over"
           )
@@ -477,22 +475,9 @@ const questionCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel, que
         summary.currentStreak >= 2 ? h.span.class("streak-pill").children(`🔥 ${summary.currentStreak}`) : null
       ),
       h.div.class("nav-buttons").children(
-        h.button
-          .attr("type", "button")
-          .class("btn", "btn-quiet")
-          .attr("aria-disabled", previous === undefined ? "true" : undefined)
-          .on("click", SoloMessage.PressedPrevious() as M)
-          .children("← Previous"),
-        answered
-          ? null
-          : h.button.attr("type", "button").class("btn", "btn-quiet").on("click", SoloMessage.PressedSkip() as M).children(
-            "Skip"
-          ),
-        h.button
-          .attr("type", "button")
-          .class("btn")
-          .on("click", SoloMessage.PressedNext() as M)
-          .children(next === undefined ? "See results" : "Next →")
+        actionButton(h, "← Previous", SoloMessage.PressedPrevious() as M, "btn-quiet", previous === undefined),
+        answered ? null : actionButton(h, "Skip", SoloMessage.PressedSkip() as M, "btn-quiet"),
+        actionButton(h, next === undefined ? "See results" : "Next →", SoloMessage.PressedNext() as M)
       )
     )
   )
@@ -644,9 +629,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
       ),
       h.div.class("nav-buttons").children(
         startOverDialog(h),
-        h.button.attr("type", "button").class("btn", "btn-copy").on("click", SoloMessage.ClickedCopyScore() as M).children(
-          model.copied === "copied" ? "Copied ✓" : "Copy my score"
-        )
+        actionButton(h, model.copied === "copied" ? "Copied ✓" : "Copy my score", SoloMessage.ClickedCopyScore() as M, "btn-copy")
       )
     )
   )

@@ -1,6 +1,6 @@
 import { Clock, Effect, Schema, Stream } from "effect"
-import { Command } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Command, Component } from "effect/ui"
+import { Html, HtmlCommand } from "effect/ui/html"
 import { proofKindLabel } from "../../domain/Content.ts"
 import type { GameStats, LiveResponse, OpenQuestion, PhaseView, Revealed, StandingView } from "../../domain/LobbyView.ts"
 import { percentage } from "../../domain/Rank.ts"
@@ -153,7 +153,38 @@ export const formatSeconds = (ms: number): string => {
   return `${(clamped / 1000).toFixed(1)} s`
 }
 
-/** Real-time room activity while a question is open: who locked in, how fast, and switches — never their choice. */
+export const LiveScreen = Html.ref("Live.screen", "div")
+export const showLiveScreen = () =>
+  HtmlCommand.scrollIntoView(LiveScreen, () => Component.noop, { block: "start" })
+
+export const latestResponse = (activity: ReadonlyArray<LiveResponse>, viewer?: string) =>
+  activity.findLast((item) => item.playerId !== viewer)
+
+export const responseText = (item: LiveResponse) =>
+  `${item.name} ${item.switches > 0 ? "switched at" : "answered in"} ${formatSeconds(item.elapsedMs)}`
+
+export const activityLine = <M>(h: Html.H<M>, activity: ReadonlyArray<LiveResponse>, viewer?: string) => {
+  const item = latestResponse(activity, viewer)
+  return h.div.class("activity-line").attr("role", "status").attr("aria-atomic", "true").children(
+    item === undefined
+      ? "Waiting for other answers…"
+      : h.span.key(`${item.playerId}-${item.switches}`).children(responseText(item))
+  )
+}
+
+export const perfectRound = (correct: number, players: number) => players > 1 && correct === players
+
+export const roundMoment = <M>(
+  h: Html.H<M>, phase: Extract<PhaseView, { readonly _tag: "Reveal" }>, players: number, viewer?: string
+) => {
+  const item = latestResponse(phase.activity ?? [], viewer)
+  const perfect = perfectRound(phase.revealed.correctCount, players)
+  return h.div.class("round-moment", perfect && "is-perfect").children(
+    perfect ? h.strong.children(`Perfect round! All ${players} players got it right.`) : null,
+    item === undefined ? null : h.span.children(responseText(item))
+  )
+}
+
 export const livePulse = <M>(h: Html.H<M>, options: {
   readonly answered: number
   readonly expected: number
@@ -162,24 +193,16 @@ export const livePulse = <M>(h: Html.H<M>, options: {
   readonly activity: ReadonlyArray<LiveResponse>
   readonly standings: ReadonlyArray<StandingView>
   readonly highlight?: string | undefined
-  readonly pressure?: boolean | undefined
 }) => {
   const denominator = Math.max(1, options.expected)
   const ratio = Math.min(1, options.answered / denominator)
   const answeredIds = new Set<string>(options.activity.map((item) => item.playerId))
   const waiting = options.standings.filter((player) => player.connected && !answeredIds.has(player.id))
-  const first = options.activity[0]
-  const pressureText = options.pressure && first !== undefined
-    ? options.activity.length === 1
-      ? `${first.name} already locked in at ${formatSeconds(first.elapsedMs)} — hurry for speed points!`
-      : `${options.activity.length} players already locked in (first: ${first.name} at ${formatSeconds(first.elapsedMs)})!`
-    : null
-
-  return h.section.class("live-pulse", pressureText !== null && "is-urgent").attr("aria-label", "Live player activity").children(
+  return h.section.class("live-pulse").attr("aria-label", "Live player activity").children(
     h.div.class("pulse-head").children(
       h.span.class("pulse-title").children(
         h.span.class("pulse-dot").attr("aria-hidden", "true"),
-        `${options.answered} of ${options.expected} locked in`
+        `${options.answered} of ${options.expected} answered`
       ),
       h.div.class("pulse-metrics").children(
         options.avgElapsedMs === null ? null : h.span.class("pulse-metric").children(`avg ${formatSeconds(options.avgElapsedMs)}`),
@@ -190,7 +213,6 @@ export const livePulse = <M>(h: Html.H<M>, options: {
           )
       )
     ),
-    pressureText === null ? null : h.p.class("pulse-pressure").children(pressureText),
     h.div.class("pulse-bar").attr("aria-hidden", "true").children(
       h.span.style({ "--fill": ratio.toFixed(3) })
     ),

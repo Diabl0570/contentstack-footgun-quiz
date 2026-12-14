@@ -46,6 +46,7 @@ export const Category = Schema.Struct({
 export type Category = typeof Category.Type
 
 const QuizContentFields = Schema.Struct({
+  localeSetup: NonEmptyText,
   categories: Schema.Array(Category),
   topics: Schema.Array(NonEmptyText),
   questions: Schema.Array(Question).check(Schema.isMinLength(1))

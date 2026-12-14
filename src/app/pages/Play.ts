@@ -6,10 +6,15 @@ import { MAX_NAME_LENGTH } from "../../domain/Lobby.ts"
 import { PlayerView } from "../../domain/LobbyView.ts"
 import type { ClientMessage } from "../../protocol/Protocol.ts"
 import {
+  activityLine,
   awardsBoard,
+  perfectRound,
+  roundMoment,
   countdown,
   formatSeconds,
   livePulse,
+  LiveScreen,
+  showLiveScreen,
   lobbyEvents,
   phaseLabel,
   podium,
@@ -24,7 +29,8 @@ import { AppRoute } from "../routes.ts"
 import { Celebrate } from "../services/Confetti.ts"
 import { ConnectionEvent } from "../services/LobbyConnection.ts"
 import { playerTokenKey, QuizStorage } from "../services/QuizStorage.ts"
-import { answerList, liveRegion, markup, verdictStatus } from "../ui/views.ts"
+import { actionButton, UiButton, UiField, UiFieldLabel, UiInput, UiToggle } from "../ui/sdk.ts"
+import { answerList, liveRegion, localeSetup, markup, verdictStatus } from "../ui/views.ts"
 
 export const PlayMessage = UiSchema.TaggedEnum({
   ChangedConnection: { event: ConnectionEvent, at: Schema.Finite },
@@ -118,16 +124,18 @@ export const PlayNoDeps = Html.component({
         return $.evolve({
           displayMode: message.mode,
           dismissedRemotePrompt: true,
-          announcement: message.mode === "full" ? "Full game UI enabled on your screen." : "Compact player view enabled."
+          announcement: message.mode === "full" ? "Standings and round stats enabled." : "Compact player view enabled."
         })
       case "DismissedRemotePrompt":
         return $.evolve({ displayMode: "compact", dismissedRemotePrompt: true })
       case "UpdatedName":
         return $.evolve({ name: message.name })
       case "SubmittedJoin": {
+        if ($.model.joining) return $.model
         const name = $.model.name.trim()
         if (name.length === 0) return $.evolve({ error: "Type a name first." })
-        return $.evolve({ joining: true, error: null }).run(send({ _tag: "Join", name }))
+        const next = $.evolve({ joining: true, error: null })
+        return $.model.connection === "open" ? next.run(send({ _tag: "Join", name })) : next
       }
       case "PickedAnswer": {
         const view = $.model.view
@@ -136,16 +144,18 @@ export const PlayNoDeps = Html.component({
         // Shows the choice at once; the next snapshot confirms it.
         return $.evolve({
           view: () => ({ ...view, me: { ...view.me, answer: message.choice } }),
-          announcement: switched ? "Answer switched." : "Answer locked in."
+          announcement: switched ? "Answer switched." : "Answer saved."
         }).run(send({ _tag: "Answer", questionIndex: view.phase.question.number - 1, choice: message.choice }))
       }
       case "ChangedConnection": {
         const event = message.event
         switch (event._tag) {
-          case "Connected":
-            return $.evolve({ connection: "open", now: message.at })
+          case "Connected": {
+            const next = $.evolve({ connection: "open", now: message.at })
+            return $.model.joining ? next.run(send({ _tag: "Join", name: $.model.name.trim() })) : next
+          }
           case "Lost":
-            return $.evolve({ connection: "lost", retryInMs: event.retryInMs })
+            return $.evolve({ connection: "lost", joining: false, retryInMs: event.retryInMs })
           case "Ended":
             return $.evolve({
               connection: "ended",
@@ -165,15 +175,17 @@ export const PlayNoDeps = Html.component({
                 const phaseChanged = before?.phase._tag !== view.phase._tag ||
                   (before?.phase._tag === "Reveal" && view.phase._tag === "Reveal" &&
                     before.phase.question.number !== view.phase.question.number)
-                const next = $.evolve({
+                const updated = $.evolve({
                   view: () => view,
                   joined: true,
                   offset: view.serverNow - message.at,
                   now: message.at,
                   announcement: announce(before, view) ?? $.model.announcement
                 })
-                if (phaseChanged && view.phase._tag === "Reveal" && view.me.result?.correct === true) {
-                  return next.run(Celebrate.make({ intensity: "burst" }))
+                const next = phaseChanged ? updated.run(showLiveScreen()) : updated
+                if (phaseChanged && before !== null && view.phase._tag === "Reveal" && view.me.result?.correct === true) {
+                  const perfect = perfectRound(view.phase.revealed.correctCount, view.standings.length)
+                  return next.run(Celebrate.make({ intensity: perfect ? "sweep" : "burst" }))
                 }
                 if (phaseChanged && view.phase._tag === "Finished" && view.me.place === 1) {
                   return next.run(Celebrate.make({ intensity: "victory" }))
@@ -242,7 +254,7 @@ export const PlayNoDeps = Html.component({
       ? joinForm(h, model, code)
       : playScreen(h, model, view)
 
-    return h.div.class("live", "play").children(status, error, body, liveRegion(h, model.announcement))
+    return h.div.ref(LiveScreen).class("live", "play").children(status, error, body, liveRegion(h, model.announcement))
   }
 })
 
@@ -254,19 +266,22 @@ const joinForm = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, code: s
       ? h.p.class("muted").attr("role", "status").children("Connecting…")
       : null,
     h.form.class("join-form").on("submit", PlayMessage.SubmittedJoin() as M).children(
-      h.label.attr("for", "player-name").children("Your name"),
-      h.div.class("join-row").children(
-        h.input
-          .attr("id", "player-name")
-          .attr("name", "nickname")
-          .attr("autocomplete", "nickname")
-          .attr("maxlength", String(MAX_NAME_LENGTH))
-          .attr("required", "")
-          .attr("aria-describedby", "name-hint")
-          .value(model.name)
-          .on("input", ({ value }) => PlayMessage.UpdatedName({ name: value }) as M),
-        h.button.attr("type", "submit").class("btn").attr("aria-disabled", model.joining ? "true" : undefined).children(
-          model.joining ? "Joining…" : "Join"
+      UiField(h).children(
+        UiFieldLabel(h).children("Your name"),
+        h.div.class("join-row").children(
+          UiInput(h).value(model.name)
+            .on("valuechange", ({ value }) => PlayMessage.UpdatedName({ name: value ?? "" }) as M)
+            .children(
+              h.input.attr("name", "nickname")
+                .attr("readonly", model.joining ? "" : undefined)
+                .attr("autocomplete", "nickname")
+                .attr("maxlength", String(MAX_NAME_LENGTH))
+                .attr("required", "")
+                .attr("aria-describedby", "name-hint")
+            ),
+          UiButton(h).attr("disabled", model.joining ? "" : undefined).children(
+            h.button.attr("type", "submit").class("btn").children(model.joining ? "Joining…" : "Join")
+          )
         )
       ),
       h.p.attr("id", "name-hint").class("hint").children(
@@ -286,30 +301,19 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
       `${me.name} · ${me.score} points`,
       view.standings.length > 1 ? ` · place ${me.place} of ${view.standings.length}` : ""
     ),
-    h.button
-      .attr("type", "button")
-      .class("mode-toggle")
-      .attr("aria-pressed", fullUi ? "true" : "false")
-      .on("click", PlayMessage.ChoseDisplayMode({ mode: fullUi ? "compact" : "full" }) as M)
-      .children(fullUi ? "Full UI: On" : "Full UI")
+    UiToggle(h).pressed(fullUi)
+      .on("pressedchange", ({ value }) => PlayMessage.ChoseDisplayMode({ mode: value ? "full" : "compact" }) as M)
+      .children(h.button.attr("type", "button").class("mode-toggle").children("Show standings"))
   )
 
   const remotePrompt = showRemotePrompt
     ? h.div.class("remote-banner").attr("role", "region").attr("aria-label", "Remote screen prompt").children(
       h.p.children(
-        "Different network from the host — not looking at the shared screen? Show round stats and live standings on your screen too."
+        "Playing away from the shared screen? Add round stats and standings to your view."
       ),
       h.div.class("remote-actions").children(
-        h.button
-          .attr("type", "button")
-          .class("btn", "btn-sm")
-          .on("click", PlayMessage.ChoseDisplayMode({ mode: "full" }) as M)
-          .children("Show full UI"),
-        h.button
-          .attr("type", "button")
-          .class("btn", "btn-quiet", "btn-sm")
-          .on("click", PlayMessage.DismissedRemotePrompt() as M)
-          .children("Keep compact")
+        actionButton(h, "Show standings", PlayMessage.ChoseDisplayMode({ mode: "full" }) as M, "btn-sm"),
+        actionButton(h, "Keep compact", PlayMessage.DismissedRemotePrompt() as M, "btn-quiet")
       )
     )
     : null
@@ -321,17 +325,17 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
         remotePrompt,
         h.h1.attr("id", "wait-heading").class("page-title").children(`You are in, ${me.name}.`),
         h.p.children("Wait for the host to start. Keep this page open."),
+        localeSetup(h, "intro"),
         h.ul.class("players").attr("aria-label", "Players").children(
           view.standings.map((player) => h.li.key(player.id).class(player.id === me.id && "is-you").children(player.name))
         )
       )
     case "Question": {
-      const othersAnswered = phase.activity.filter((item) => item.playerId !== me.id)
-      const firstOther = othersAnswered[0]
       return h.section.class("card", "stage").attr("aria-labelledby", "play-q").children(
         header,
         remotePrompt,
         questionHeader(h, phase.question),
+        localeSetup(h, "reference"),
         countdown(h, {
           deadline: phase.deadline,
           startedAt: phase.startedAt,
@@ -340,13 +344,7 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
           activity: phase.activity,
           highlight: me.id
         }),
-        me.answer === null && firstOther !== undefined
-          ? h.p.class("pressure-line").attr("role", "status").children(
-            othersAnswered.length === 1
-              ? `${firstOther.name} locked in at ${formatSeconds(firstOther.elapsedMs)} — pick fast for more speed points!`
-              : `${othersAnswered.length} others already locked in (${firstOther.name} at ${formatSeconds(firstOther.elapsedMs)})!`
-          )
-          : null,
+        activityLine(h, phase.activity, me.id),
         h.h2.attr("id", "play-q").class("question").children(markup(h, phase.question.prompt)),
         answerList(h, {
           label: "Answers",
@@ -359,7 +357,7 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
         h.p.class("tally").children(
           me.answer === null
             ? "Pick an answer. You can switch until everyone answers or time runs out."
-            : "Locked in — pick another option to switch before the reveal."
+            : "Answer saved. You can switch until the reveal."
         ),
         livePulse(h, {
           answered: phase.answered,
@@ -368,8 +366,7 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
           avgElapsedMs: phase.avgElapsedMs,
           activity: phase.activity,
           standings: view.standings,
-          highlight: me.id,
-          pressure: me.answer === null
+          highlight: me.id
         })
       )
     }
@@ -385,6 +382,8 @@ const playScreen = <M extends PlayMessage>(h: Html.H<M>, model: PlayModel, view:
         header,
         remotePrompt,
         questionHeader(h, phase.question),
+        localeSetup(h, "reference"),
+        roundMoment(h, phase, view.standings.length, me.id),
         h.div.class("feedback", "result", !right && "is-wrong").children(
           h.div.class("verdict").children(
             h.strong.class("stamp").children(right ? "Right!" : result?.choice === null ? "No answer." : "Not quite."),

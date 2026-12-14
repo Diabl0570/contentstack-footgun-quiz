@@ -38,3 +38,28 @@ export const UiAlertDialogContent = Html.customElement({ tag: "ui-alert-dialog-c
 export const UiAlertDialogTitle = Html.customElement({ tag: "ui-alert-dialog-title" })
 export const UiAlertDialogDescription = Html.customElement({ tag: "ui-alert-dialog-description" })
 export const UiAlertDialogClose = Html.customElement({ tag: "ui-alert-dialog-close" })
+
+export const UiCollapsible = Html.customElement({ tag: "ui-collapsible" })
+export const UiCollapsibleTrigger = Html.customElement({ tag: "ui-collapsible-trigger" })
+export const UiCollapsiblePanel = Html.customElement({ tag: "ui-collapsible-panel" })
+
+export const UiButton = Html.customElement({ tag: "ui-button" })
+export const UiField = Html.customElement({ tag: "ui-field" })
+export const UiFieldLabel = Html.customElement({ tag: "ui-field-label" })
+export const UiInput = Html.customElement({
+  tag: "ui-input",
+  properties: { value: Schema.String },
+  events: { valuechange: ChangeDetail }
+})
+export const UiToggle = Html.customElement({
+  tag: "ui-toggle",
+  properties: { pressed: Schema.Boolean },
+  events: { pressedchange: Schema.Struct({ value: Schema.Boolean }) }
+})
+
+export const actionButton = <M>(
+  h: Html.H<M>, label: string, message: M, variant?: string, disabled = false
+) =>
+  UiButton(h).attr("disabled", disabled ? "" : undefined).children(
+    h.button.attr("type", "button").class("btn", variant).on("click", message).children(label)
+  )

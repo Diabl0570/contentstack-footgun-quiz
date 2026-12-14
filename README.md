@@ -1,6 +1,6 @@
 # Contentstack Footgun Quiz
 
-A trivia quiz about the Contentstack behaviour that surprises engineers and editors: per-locale published copies, fallback chains, references that do not publish themselves, Releases, the publish queue and API limits. The jokes are in the wrong answers. The facts are real, and every answer shows its proof: a link to the page that says so, with the exact quote.
+Ten questions about the Contentstack behaviour that surprises engineers and editors. The quiz covers locale fallback, publishing references and scheduling publications through Releases. Each answer explains what happened and points to the documentation or the observations from our test stack.
 
 Play it alone, or host a live game: the questions go on a big screen, and players answer on their phones against the clock.
 
@@ -8,10 +8,10 @@ Play it alone, or host a live game: the questions go on a big screen, and player
 
 ## The two categories
 
-- **By the docs** (8 questions): behaviour that the Contentstack documentation describes. Every answer links to the page that says so.
-- **Field notes** (7 questions): behaviour we saw on a real stack, and limits of our own preview tool. The docs do not describe it, or describe it differently.
+- **By the docs** includes seven questions backed by Contentstack documentation.
+- **Field notes** includes three questions about behaviour we saw on our test stack that the docs omit or describe differently.
 
-Each answer labels its proof: *Contentstack docs*, *Docs + our test stack*, *Our test stack* or *Our own preview code*.
+Each answer identifies its source as *Contentstack docs*, *Docs + our test stack* or *Our test stack*.
 
 ## Three modes
 

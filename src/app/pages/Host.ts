@@ -7,9 +7,14 @@ import { HostView } from "../../domain/LobbyView.ts"
 import { quiz } from "../../domain/Quiz.ts"
 import type { ClientMessage } from "../../protocol/Protocol.ts"
 import {
+  activityLine,
   awardsBoard,
+  perfectRound,
+  roundMoment,
   countdown,
   livePulse,
+  LiveScreen,
+  showLiveScreen,
   lobbyEvents,
   optionBoard,
   phaseLabel,
@@ -25,9 +30,9 @@ import { AppRoute } from "../routes.ts"
 import { Celebrate } from "../services/Confetti.ts"
 import { ConnectionEvent } from "../services/LobbyConnection.ts"
 import { hostTokenKey, QuizStorage } from "../services/QuizStorage.ts"
-import { UiSegmentedControl, UiSegmentedControlIndicator, UiSegmentedControlItem } from "../ui/sdk.ts"
+import { actionButton, UiSegmentedControl, UiSegmentedControlIndicator, UiSegmentedControlItem } from "../ui/sdk.ts"
 import { encodeQr, qrSvgPath } from "../ui/qr.ts"
-import { liveRegion, markup } from "../ui/views.ts"
+import { liveRegion, localeSetup, markup } from "../ui/views.ts"
 
 export const HostMessage = UiSchema.TaggedEnum({
   LoadedHostToken: { token: Schema.NullOr(Schema.String) },
@@ -121,12 +126,17 @@ export const HostNoDeps = Html.component({
                   (phase._tag !== "Question" || (before._tag === "Question" && before.question.number === phase.question.number))
                 ? $.model.announcement
                 : phaseLabel(phase)
-              const next = $.evolve({
+              const updated = $.evolve({
                 view: () => view,
                 offset: view.serverNow - message.at,
                 now: message.at,
                 announcement
               })
+              const next = before?._tag === phase._tag ? updated : updated.run(showLiveScreen())
+              if (phase._tag === "Reveal" && before?._tag === "Question" &&
+                perfectRound(phase.revealed.correctCount, view.standings.length)) {
+                return next.run(Celebrate.make({ intensity: "sweep" }))
+              }
               return phase._tag === "Finished" && before?._tag !== "Finished"
                 ? next.run(Celebrate.make({ intensity: "victory" }))
                 : next
@@ -205,6 +215,7 @@ export const HostNoDeps = Html.component({
       : phase._tag === "Question"
       ? h.section.class("card", "stage").attr("aria-labelledby", "host-q").children(
         questionHeader(h, phase.question),
+        localeSetup(h, "reference"),
         countdown(h, {
           deadline: phase.deadline,
           startedAt: phase.startedAt,
@@ -213,6 +224,7 @@ export const HostNoDeps = Html.component({
           activity: phase.activity
         }),
         h.h2.attr("id", "host-q").class("question").children(markup(h, phase.question.prompt)),
+        activityLine(h, phase.activity),
         optionBoard(h, phase.question, null),
         livePulse(h, {
           answered: phase.answered,
@@ -224,13 +236,15 @@ export const HostNoDeps = Html.component({
         }),
         h.div.class("actions").children(
           h.p.class("tally").attr("aria-live", "polite").children(`${phase.answered} of ${phase.expected} answered`),
-          h.button.attr("type", "button").class("btn").on("click", HostMessage.ClickedReveal()).children("Reveal now")
+          actionButton(h, "Reveal now", HostMessage.ClickedReveal())
         )
       )
       : phase._tag === "Reveal"
       ? h.section.class("card", "stage").attr("aria-labelledby", "host-q").children(
         questionHeader(h, phase.question),
+        localeSetup(h, "reference"),
         h.h2.attr("id", "host-q").class("question").children(markup(h, phase.question.prompt)),
+        roundMoment(h, phase, view.standings.length),
         optionBoard(h, phase.question, phase.revealed),
         revealStats(h, phase.revealed),
         revealDetails(h, phase.revealed),
@@ -242,9 +256,7 @@ export const HostNoDeps = Html.component({
         }),
         h.div.class("actions").children(
           h.p.class("tally").children(`${phase.answered} answered`),
-          h.button.attr("type", "button").class("btn").on("click", HostMessage.ClickedNext()).children(
-            phase.isLast ? "Show the podium" : "Next question →"
-          )
+          actionButton(h, phase.isLast ? "Show the podium" : "Next question →", HostMessage.ClickedNext())
         )
       )
       : h.section.class("card", "stage").attr("aria-labelledby", "final-heading").children(
@@ -256,7 +268,7 @@ export const HostNoDeps = Html.component({
         h.p.children(h.a.attr("href", AppRoute.Home.href()).class("btn").children("Host another game"))
       )
 
-    return h.div.class("live", "host").children(status, error, body, liveRegion(h, model.announcement))
+    return h.div.ref(LiveScreen).class("live", "host").children(status, error, body, liveRegion(h, model.announcement))
   }
 })
 
@@ -287,6 +299,7 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
         h.span.class("code").attr("aria-label", options.code.split("").join(" ")).children(options.code)
       )
     ),
+    localeSetup(h, "intro"),
     h.div.class("controls").children(
       h.div.class("control").children(
         h.span.class("control-label").attr("id", "host-category").children("Category"),
@@ -347,12 +360,7 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
       h.p.class("tally").children(
         "Keep this tab open: it is the host screen. Share it on a big screen."
       ),
-      h.button
-        .attr("type", "button")
-        .class("btn")
-        .attr("aria-disabled", players.length === 0 ? "true" : undefined)
-        .on("click", HostMessage.ClickedStart() as M)
-        .children("Start the game")
+      actionButton(h, "Start the game", HostMessage.ClickedStart() as M, undefined, players.length === 0)
     )
   )
 }

@@ -115,6 +115,7 @@ export const PhaseView = Schema.TaggedUnion({
   Reveal: {
     question: OpenQuestion,
     revealed: Revealed,
+    activity: Schema.optionalKey(Schema.Array(LiveResponse)),
     answered: Schema.Int,
     isLast: Schema.Boolean
   },
@@ -238,7 +239,7 @@ const standingsOf = (state: LobbyState): ReadonlyArray<StandingView> => {
 
 const liveActivityOf = (
   state: LobbyState,
-  phase: Extract<LobbyState["phase"], { readonly _tag: "Question" }>
+  phase: Extract<LobbyState["phase"], { readonly _tag: "Question" | "Reveal" }>
 ): {
   readonly activity: ReadonlyArray<LiveResponse>
   readonly switches: number
@@ -248,7 +249,9 @@ const liveActivityOf = (
   const items: Array<LiveResponse> = []
   let switches = 0
   let sum = 0
-  for (const [id, submission] of Object.entries(phase.answers)) {
+  const submissions = phase._tag === "Question" ? phase.answers : phase.results
+  for (const [id, submission] of Object.entries(submissions)) {
+    if (submission.choice === null) continue
     const player = playersById.get(id as PlayerId)
     if (player === undefined) continue
     switches += submission.switches
@@ -421,7 +424,7 @@ const phaseView = (content: QuizContent, state: LobbyState): PhaseView => {
         startedAt: phase.startedAt,
         deadline: phase.deadline,
         answered: live.activity.length,
-        expected: state.players.filter((player) => player.connected).length,
+        expected: state.players.filter((player) => player.connected || phase.answers[player.id] !== undefined).length,
         switches: live.switches,
         avgElapsedMs: live.avgElapsedMs,
         activity: live.activity
@@ -432,6 +435,7 @@ const phaseView = (content: QuizContent, state: LobbyState): PhaseView => {
         _tag: "Reveal",
         question: openQuestion(content, state, phase.index),
         revealed: revealed(content, state, phase),
+        activity: liveActivityOf(state, phase).activity,
         answered: phase.summary.answeredCount,
         isLast: phase.index + 1 >= state.questions.length
       }

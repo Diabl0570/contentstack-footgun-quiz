@@ -1,7 +1,8 @@
 import { Html } from "effect/ui/html"
 import { type ProofKind, proofKindLabel, type Source } from "../../domain/Content.ts"
+import { quiz } from "../../domain/Quiz.ts"
 import { type Rank, rankRange, RANKS } from "../../domain/Rank.ts"
-import { UiListbox, UiListboxItem } from "./sdk.ts"
+import { UiCollapsible, UiCollapsiblePanel, UiCollapsibleTrigger, UiListbox, UiListboxItem } from "./sdk.ts"
 
 export const LETTERS = ["A", "B", "C", "D"] as const
 
@@ -9,14 +10,25 @@ export const LETTERS = ["A", "B", "C", "D"] as const
 export const markup = <M>(h: Html.H<M>, text: string) =>
   text.split("`").map((part, index) => (index % 2 === 1 ? h.code(part) : part))
 
+export const localeSetup = <M>(h: Html.H<M>, mode: "intro" | "reference") =>
+  UiCollapsible(h).key(mode).class("locale-setup").attr("default-open", mode === "intro" ? "" : undefined).children(
+    UiCollapsibleTrigger(h).children(
+      h.button.attr("type", "button").children(
+        "Locale setup",
+        h.span.attr("aria-hidden", "true").children("⌄")
+      )
+    ),
+    UiCollapsiblePanel(h).attr("hidden", mode === "reference" ? "" : undefined).children(
+      h.p.children(markup(h, quiz.localeSetup))
+    )
+  )
+
 /** The same text without backticks, for screen reader announcements and the clipboard. */
 export const plain = (text: string): string => text.replaceAll("`", "")
 
 /** A polite live region. Its text changes when something worth hearing happens. */
 export const liveRegion = <M>(h: Html.H<M>, text: string) =>
   h.div.attr("role", "status").attr("aria-live", "polite").class("sr-only").children(text)
-
-export const Tape = <M>(h: Html.H<M>) => h.div.class("tape").attr("aria-hidden", "true")
 
 export interface AnswerListOptions<M> {
   readonly label: string

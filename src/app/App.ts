@@ -10,7 +10,6 @@ import { AppRoute } from "./routes.ts"
 import { LobbyApi } from "./services/LobbyApi.ts"
 import { LobbyConnection } from "./services/LobbyConnection.ts"
 import { QuizStorage } from "./services/QuizStorage.ts"
-import { Tape } from "./ui/views.ts"
 
 const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute }
@@ -36,7 +35,6 @@ export const AppNoDeps = Html.component({
   view: (h, { route }) =>
     h.div.class("shell").children(
       h.a.attr("href", "#content").class("skip-link").children("Skip to the content"),
-      Tape(h),
       h.div.class("page").children(
         h.nav.class("topbar").attr("aria-label", "Main").children(
           h.a.attr("href", AppRoute.Home.href()).class("brand").children("Footgun Quiz"),
@@ -51,7 +49,7 @@ export const AppNoDeps = Html.component({
               h.a
                 .attr("href", AppRoute.Home.href())
                 .attr("aria-current", route._tag === "Home" ? "page" : undefined)
-                .children("Live game")
+                .children("Join or host")
             )
           )
         ),
@@ -77,14 +75,8 @@ export const AppNoDeps = Html.component({
           })
         ),
         h.footer.children(
-          h.p.children(
-            "The facts come from the Contentstack documentation and from checks on our own test stack. ",
-            "Every answer shows which. The wrong answers are jokes: please do not cite them in a pull request."
-          ),
-          h.p.children(
-            "An open-source project built with Effect, Effect UI, Alchemy, Cloudflare Durable Objects and UI SDK. ",
-            "It is not made or endorsed by Contentstack."
-          )
+          h.p.children("Sources include Contentstack documentation and checks on our test stack."),
+          h.p.children("An independent, open-source quiz. Contentstack does not endorse it.")
         )
       )
     )

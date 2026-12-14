@@ -25,7 +25,7 @@ export const RANKS: ReadonlyArray<Rank> = [
   {
     min: 65,
     title: "Queue Archaeologist",
-    line: "You dig through publish-queue rows for fun, and you filter on the right field."
+    line: "You can trace a surprise rollback to the Release someone scheduled last week."
   },
   {
     min: 85,

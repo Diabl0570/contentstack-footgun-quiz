@@ -11,14 +11,15 @@ const decode = Schema.decodeUnknownResult(QuizContent)
 describe("quiz content", () => {
   it("decodes with the Schema and keeps the text exactly as written", () => {
     assert.isTrue(Result.isSuccess(decode(raw)))
-    assert.strictEqual(quiz.questions.length, 15)
+    assert.strictEqual(quiz.questions.length, 10)
     assert.deepStrictEqual(quiz.questions.map((question) => question.prompt), raw.questions.map((q) => q.prompt))
     assert.deepStrictEqual(quiz.questions.flatMap((q) => q.sources.map((s) => s.quote)), raw.questions.flatMap((q) => q.sources.map((s) => s.quote)))
   })
 
   it("splits into the two categories", () => {
-    assert.strictEqual(questionsFor(quiz, "documented").length + questionsFor(quiz, "field-notes").length, 15)
-    assert.strictEqual(questionsFor(quiz, "both").length, 15)
+    assert.strictEqual(questionsFor(quiz, "documented").length, 7)
+    assert.strictEqual(questionsFor(quiz, "field-notes").length, 3)
+    assert.strictEqual(questionsFor(quiz, "both").length, 10)
     assert.deepStrictEqual(quiz.categories.map((category) => category.title), ["By the docs", "Field notes"])
   })
 

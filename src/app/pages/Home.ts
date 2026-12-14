@@ -7,6 +7,7 @@ import { LobbyStatus } from "../../protocol/Api.ts"
 import { AppNavigation, AppRoute } from "../routes.ts"
 import { LobbyApi } from "../services/LobbyApi.ts"
 import { hostTokenKey, QuizStorage } from "../services/QuizStorage.ts"
+import { UiButton, UiField, UiFieldLabel, UiInput } from "../ui/sdk.ts"
 
 export const HomeMessage = UiSchema.TaggedEnum({
   ClickedHost: {},
@@ -87,59 +88,62 @@ export const HomeNoDeps = Html.component({
   },
   head: () => [Head.title("Home")],
   view: (h, model) =>
-    h.div.class("home").children(
+    h.main.class("home").children(
       h.header.class("intro").children(
-        h.p.class("eyebrow").children("A trivia quiz with proof"),
-        h.h1.children("Contentstack ", h.span.class("mark").children("Footgun"), " Quiz"),
+        h.p.class("eyebrow").children(`${quiz.questions.length} questions · With sources`),
+        h.h1.children("Contentstack ", h.em.children("Footgun Quiz")),
         h.p.class("lede").children(
-          `${quiz.questions.length} questions about the Contentstack behaviour that surprises engineers and editors. `,
-          "The jokes are in the wrong answers. The facts are real: every answer links to its proof."
+          "How well do you know Contentstack? Test the details that trip up engineers and editors, then see the evidence behind every answer."
         ),
         h.p.class("facts").children(
           quiz.categories.map((category) =>
             h.span.key(category.id).children(
-              `${category.title}: ${quiz.questions.filter((q) => q.category === category.id).length} questions`
+              `${category.title} · ${quiz.questions.filter((q) => q.category === category.id).length} questions`
             )
           )
         )
       ),
       h.div.class("modes").children(
-        h.section.class("card", "mode").attr("aria-labelledby", "mode-solo").children(
-          h.h2.attr("id", "mode-solo").children("Play solo"),
-          h.p.children("Take the quiz at your own pace. Jump to any question, and pick up where you left off."),
-          h.a.attr("href", AppRoute.Solo.href()).class("btn").children("Start the quiz")
-        ),
-        h.section.class("card", "mode").attr("aria-labelledby", "mode-host").children(
-          h.h2.attr("id", "mode-host").children("Host a live game"),
-          h.p.children("Put the questions on a big screen. Players answer on their phones, against the clock."),
-          h.button
-            .attr("type", "button")
-            .class("btn")
-            .attr("aria-disabled", h.isRunning(CreateLobby) ? "true" : undefined)
-            .on("click", HomeMessage.ClickedHost())
-            .children(h.isRunning(CreateLobby) ? "Creating a lobby…" : "Create a lobby"),
-          model.hostError === null ? null : h.p.class("error").attr("role", "alert").children(model.hostError)
-        ),
-        h.section.class("card", "mode").attr("aria-labelledby", "mode-join").children(
-          h.h2.attr("id", "mode-join").children("Join with code"),
+        h.section.class("mode").attr("aria-labelledby", "mode-join").children(
+          h.h2.attr("id", "mode-join").children("Join a live game"),
           h.form.class("join-form").on("submit", HomeMessage.SubmittedJoin()).children(
-            h.label.attr("for", "join-code").children("Join code"),
-            h.div.class("join-row").children(
-              h.input
-                .attr("id", "join-code")
-                .class("code-input")
-                .attr("autocomplete", "off")
-                .attr("autocapitalize", "characters")
-                .attr("spellcheck", "false")
-                .attr("maxlength", String(LOBBY_CODE_LENGTH))
-                .attr("aria-invalid", model.joinError === null ? undefined : "true")
-                .attr("aria-describedby", "join-error")
-                .value(model.code)
-                .on("input", ({ value }) => HomeMessage.UpdatedCode({ code: value })),
-              h.button.attr("type", "submit").class("btn").children("Join")
+            UiField(h).children(
+              UiFieldLabel(h).children("Join code"),
+              h.div.class("join-row").children(
+                UiInput(h).value(model.code)
+                  .on("valuechange", ({ value }) => HomeMessage.UpdatedCode({ code: value ?? "" }))
+                  .children(
+                    h.input.class("code-input")
+                      .attr("placeholder", "K7QXM")
+                      .attr("autocomplete", "off")
+                      .attr("autocapitalize", "characters")
+                      .attr("spellcheck", "false")
+                      .attr("maxlength", String(LOBBY_CODE_LENGTH))
+                      .attr("aria-invalid", model.joinError === null ? undefined : "true")
+                      .attr("aria-describedby", "join-error")
+                  ),
+                UiButton(h).attr("disabled", h.isRunning(CheckLobby) ? "" : undefined).children(
+                  h.button.attr("type", "submit").class("btn").children(h.isRunning(CheckLobby) ? "Checking…" : "Join")
+                )
+              )
             ),
             h.p.attr("id", "join-error").class("error").attr("role", "alert").children(model.joinError ?? "")
           )
+        ),
+        h.section.class("mode").attr("aria-labelledby", "mode-solo").children(
+          h.h2.attr("id", "mode-solo").children("Play solo"),
+          h.p.children("Go at your own pace. Your progress saves on this device."),
+          h.a.attr("href", AppRoute.Solo.href()).class("text-action").children("Start the quiz →")
+        ),
+        h.section.class("mode").attr("aria-labelledby", "mode-host").children(
+          h.h2.attr("id", "mode-host").children("Host a live game"),
+          h.p.children("Share your screen and let players answer on their phones."),
+          UiButton(h).attr("disabled", h.isRunning(CreateLobby) ? "" : undefined).children(
+            h.button.attr("type", "button").class("text-action")
+              .on("click", HomeMessage.ClickedHost())
+              .children(h.isRunning(CreateLobby) ? "Creating a lobby…" : "Create a lobby →")
+          ),
+          model.hostError === null ? null : h.p.class("error").attr("role", "alert").children(model.hostError)
         )
       )
     )
