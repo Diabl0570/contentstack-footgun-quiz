@@ -26,10 +26,10 @@
       "title": "Per-locale published copies",
       "prompt": "The `nl-nl` homepage hero already has its own published copy. You publish a newer version to `nl` only. Which version does the Delivery API serve for `nl-nl`?",
       "options": [
-        "The new `nl` version. Fallback is a live mirror of the parent locale.",
+        "The new `nl` copy. Fallback favours the newest publication.",
         "The old `nl-nl` copy. The publish to `nl` does not touch it.",
-        "A field-by-field merge of both versions, to keep everyone happy.",
-        "The new version, but only after `nl` phones `nl-nl` to tell it."
+        "A merged copy. Only fields edited in `nl-nl` stay local.",
+        "The new `nl` copy once the cached `nl-nl` version expires."
       ],
       "answer": 1,
       "explain": "The Delivery API finds a published copy in `nl-nl`, so it never needs fallback. Publishing a newer version to `nl` leaves the `nl-nl` copy unchanged.",
@@ -60,9 +60,9 @@
       "title": "The fallback chain",
       "prompt": "An entry is published in `nl` and `en`, but has no published copy in `nl-be`. Which version does the Delivery API serve for `nl-be`?",
       "options": [
-        "The `nl-nl` version. Neighbours help each other out.",
-        "The `fr-be` version, out of national solidarity.",
-        "The `en` version. English is everybody's default.",
+        "The published `en` version, since fallback goes straight to the master locale.",
+        "A combination of the `nl` and `en` versions, with missing fields filled from `en`.",
+        "No version, since fallback requires a draft in the requested locale first.",
         "The current published `nl` version, the nearest published locale in the chain."
       ],
       "answer": 3,
@@ -99,10 +99,10 @@
       "title": "Reading the delivery response",
       "prompt": "A Delivery API response for `locale=nl-nl` contains `entry.locale: \"nl\"` and `publish_details.locale: \"nl-nl\"`. Whose published copy did you get?",
       "options": [
-        "The `nl` copy. `entry.locale` never lies.",
-        "The `en` copy. All roads lead to English.",
+        "The `nl` copy. `entry.locale` identifies the locale of the published version.",
+        "A merged copy. The API fills gaps in the `nl-nl` publication with `nl` content.",
         "The `nl-nl` copy. `publish_details.locale` names the locale it was published in.",
-        "Nobody's. It is a draft that escaped through the fallback."
+        "The `nl` copy. `publish_details.locale` records the locale requested by the client."
       ],
       "answer": 2,
       "explain": "`entry.locale` does not lie, but it answers a different question. It names the language that the content belongs to: the entry is not localized in `nl-nl`, so the text is the `nl` text. `publish_details.locale` names the locale that the entry was published in. Publishing an unlocalized entry to `nl-nl` copies the `nl` content into its own `nl-nl` publish, and that copy stays the same when you later publish a newer version to `nl`.",
@@ -144,9 +144,9 @@
       "prompt": "You save a new hero banner. Then you click Publish on the Homepage, which references that hero. What does the live Homepage show?",
       "options": [
         "The old published hero. A normal publish publishes only the Homepage entry.",
-        "The new hero. Parents always bring the kids along.",
-        "No hero. It sulks until it gets its own publish.",
-        "The new hero, but only for visitors who refresh twice."
+        "The new hero. Publishing a page also publishes its direct references.",
+        "No hero. Saving a draft hides the published hero until the next publish.",
+        "The new hero. Each request resolves the reference to the latest draft."
       ],
       "answer": 0,
       "explain": "A normal publish sends only the entry that you select. It does not follow references. Publish the changed child yourself, use Publish with References, or add the child to a Release.",
@@ -172,10 +172,10 @@
       "title": "The chain-stopping rule",
       "prompt": "You publish entry A with Publish with References. The chain is A → B → C. B has no changes since its last publish. C has a new draft. What happens to C?",
       "options": [
-        "C publishes, because C is within the 5-level depth.",
-        "C publishes twice, to be sure.",
+        "C publishes. The reference scan follows the chain even when B is unchanged.",
+        "C blocks the publish. Its draft must go live before A can be published.",
         "Nothing. The publish stops at the unchanged B, so C keeps its old version.",
-        "C becomes the new parent. Seniority rules."
+        "C is queued separately. Its draft goes live after A finishes publishing."
       ],
       "answer": 2,
       "explain": "Publish with References starts from the latest unpublished changes and stops at the last published version of a reference. B is already published, so Contentstack skips it and does not look further, and C keeps its old version. Publish B with its references, or publish C directly.",
@@ -216,10 +216,10 @@
       "title": "The Belgian webshop",
       "prompt": "You update the hero banner and add it to a Release for `nl` only. Which banner does the Belgian webshop (`nl-be`) show after the Release publishes the update?",
       "options": [
-        "The updated banner. The newest version wins across both locales.",
+        "The updated banner, since `nl` is the fallback for `nl-be`.",
         "It depends on whether `nl-be` has its own published banner.",
-        "The same banner as before. The Release didn’t include `nl-be`.",
-        "The updated banner, but only if nobody has saved a draft in `nl-be`."
+        "The previous banner, since the Release only targets `nl`.",
+        "It depends on whether `nl-be` has a saved draft of the banner."
       ],
       "answer": 1,
       "explain": "If the banner has a published `nl-be` version, the Belgian webshop keeps showing it. Otherwise, it shows the updated `nl` banner through fallback. A draft in `nl-be` doesn’t change that. Publishing to one market can change what shoppers see in another.",
@@ -256,9 +256,9 @@
       "prompt": "At 14:00 a colleague publishes the homepage directly to `nl-be`. Later they publish v77 to `nl` through a Release. The Belgian homepage keeps showing v74. Why?",
       "options": [
         "Since 14:00 `nl-be` has its own published copy, and the Release item publishes only `nl`.",
-        "The CDN needs three more versions to warm up.",
-        "Belgian pages run one Release behind, by tradition.",
-        "v77 can only be published on Tuesdays."
+        "The direct publish at 14:00 locked v74 for `nl-be` until someone unlocks the homepage.",
+        "The Release updated both locales, but only invalidated the homepage cache for `nl`.",
+        "Publishing v74 directly disabled fallback for all `nl-be` entries on this stack."
       ],
       "answer": 0,
       "explain": "The direct publish gave `nl-be` its own published copy, so the Delivery API serves that copy and ignores `nl`. Add an `nl-be` item to the Release, or unpublish the `nl-be` copy so that fallback to `nl` works again.",
@@ -289,9 +289,9 @@
       "title": "The last scheduled publish wins",
       "prompt": "You schedule a direct publish of v70 for 12 Dec. A Release is scheduled to publish v68 of the same entry on 14 Dec in the same environment and locale. Which version is live on 15 Dec?",
       "options": [
-        "v70. Contentstack always keeps the highest number.",
-        "v69, as a peace treaty.",
-        "v70, with v68 on the bench as a backup.",
+        "v70. The higher version stays live.",
+        "v70. Direct publishes take priority.",
+        "Neither. Both jobs are cancelled.",
         "v68. The job that runs last wins."
       ],
       "answer": 3,
@@ -319,19 +319,25 @@
       "id": "ui-opens-newest-version",
       "category": "field-notes",
       "topic": 2,
-      "kind": "observed",
+      "kind": "docs-and-observed",
       "title": "Reviewing a Release",
-      "prompt": "An editor saves v78 of an entry. In the Contentstack web app, the Release still lists v77. You click the entry in the Release. Which version opens?",
+      "prompt": "You add v72 of the homepage to a Release, then fix a typo and save v73. You click the entry in the Release and see the corrected text. You schedule the Release for Friday. What do visitors see when it publishes?",
       "options": [
-        "v77. What else would it open?",
-        "v78, the newest saved version.",
-        "v1, for nostalgia.",
-        "A side-by-side diff of v77 and v78, with helpful highlights."
+        "v73 without the typo. Saving the fix updated the Release item.",
+        "v72 with the typo. The Release still points to that version.",
+        "v73 without the typo. Scheduling picked up the latest version.",
+        "The previous live version. A newer draft blocks publication."
       ],
       "answer": 1,
-      "explain": "The web app opens the newest saved version, not the version that the Release holds. So you can review text that the Release will not publish. Check the version number in the Release list, or compare the pinned version with the live version in a preview tool.",
-      "note": "Not in the docs. We saw it on our test stack in December 2026. The docs only say that Release items are pinned to a version.",
-      "sources": []
+      "explain": "You checked the fix, but you never added v73 to the Release. Clicking the entry opened v73 in the editor while the Release still held v72. Before scheduling, check the version number in the Release list. If it still says v72, update the item to v73 and verify the number again.",
+      "note": "Contentstack documents version pinning. We observed the editor opening the latest saved version on our test stack in December 2026.",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (partial publication of a Release)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Versions. Each item is pinned to a version."
+        }
+      ]
     },
     {
       "id": "locked-release",
@@ -341,9 +347,9 @@
       "title": "Deleting a scheduled Release",
       "prompt": "You scheduled a Release for publication. Now you want to delete it through the Content Management API. Which order works?",
       "options": [
-        "Delete it. A Release is just a list.",
-        "Delete, unlock, unschedule, then hope.",
-        "Rename it to “old – do not use” and walk away.",
+        "Unlock the Release, cancel the scheduled publish, then delete it.",
+        "Cancel the scheduled publication, then delete the Release directly.",
+        "Unlock the Release, then delete it to cancel the scheduled publish.",
         "Cancel the scheduled publication, unlock the Release, then delete it."
       ],
       "answer": 3,
@@ -364,6 +370,30 @@
           "label": "CMA | Publish Queue – Cancel scheduled action",
           "url": "https://www.contentstack.com/docs/developers/apis/content-management-api/publish-queue#cancel-scheduled-action",
           "quote": "The Cancel Scheduled Action request will allow you to cancel any scheduled publishing or unpublishing activity of entries and/or assets and also cancel the deployment of releases."
+        }
+      ]
+    },
+    {
+      "id": "black-friday-cyber-monday",
+      "category": "field-notes",
+      "topic": 2,
+      "kind": "docs-and-observed",
+      "title": "Black Friday meets Cyber Monday",
+      "prompt": "You add hero banner v72 to the Black Friday Release. You rework the same entry for Cyber Monday and add v73 to the Cyber Monday Release. A colleague spots a typo in the fine print shared by both banners. You open the entry from the Black Friday Release, fix only the typo and save v74. You replace v72 with v74 in that Release. What goes live on Black Friday?",
+      "options": [
+        "The Black Friday banner with the corrected fine print.",
+        "The Black Friday banner with the original typo.",
+        "The Cyber Monday banner with the corrected fine print.",
+        "The Black Friday artwork with the Cyber Monday headline."
+      ],
+      "answer": 2,
+      "explain": "Opening the entry from the Black Friday Release took you to v73, the latest saved version. You fixed the typo on the Cyber Monday banner. When you replaced v72 with v74, you put that corrected Cyber Monday banner in the Black Friday Release. A Release pins a version without giving you a separate editing workspace.",
+      "note": "We observed the editor opening the latest saved version on our test stack. To fix the Black Friday banner, start from v72, save the correction as a new version and check the version listed in each Release.",
+      "sources": [
+        {
+          "label": "Publishing stuck, or references didn't publish (partial publication of a Release)",
+          "url": "https://developers.contentstack.com/guides/publishing-stuck-or-references-not-published#fix-it",
+          "quote": "Versions. Each item is pinned to a version."
         }
       ]
     }

@@ -1,6 +1,6 @@
 # Contentstack Footgun Quiz
 
-Ten questions about the Contentstack behaviour that surprises engineers and editors. The quiz covers locale fallback, publishing references and scheduling publications through Releases. Each answer explains what happened and points to the documentation or the observations from our test stack.
+Eleven questions about the Contentstack behaviour that surprises engineers and editors. The quiz covers locale fallback, publishing references and scheduling publications through Releases. Each answer explains what happened and points to the documentation or the observations from our test stack.
 
 Play it alone, or host a live game: the questions go on a big screen, and players answer on their phones against the clock.
 
@@ -9,7 +9,7 @@ Play it alone, or host a live game: the questions go on a big screen, and player
 ## The two categories
 
 - **By the docs** includes seven questions backed by Contentstack documentation.
-- **Field notes** includes three questions about behaviour we saw on our test stack that the docs omit or describe differently.
+- **Field notes** includes four questions about behaviour we saw on our test stack that the docs omit or describe differently.
 
 Each answer identifies its source as *Contentstack docs*, *Docs + our test stack* or *Our test stack*.
 
