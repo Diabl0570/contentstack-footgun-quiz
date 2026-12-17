@@ -64,6 +64,9 @@ export const questionAt = (content: QuizContent, number: number): Question | und
 export const visibleQuestions = (content: QuizContent, progress: Progress): ReadonlyArray<Question> =>
   questionsFor(content, progress.category)
 
+export const displayNumber = (content: QuizContent, progress: Progress, id: string): number =>
+  progress.category === "content-team" ? content.contentTeam.indexOf(id) + 1 : numberOf(content, id)
+
 const isVisible = (content: QuizContent, progress: Progress, id: string): boolean =>
   visibleQuestions(content, progress).some((question) => question.id === id)
 
@@ -220,7 +223,7 @@ export const summarize = (content: QuizContent, progress: Progress): Summary => 
     if (elapsed !== undefined) {
       totalTimeMs += elapsed
       timedCount += 1
-      const stat: TimedQuestionStat = { number: numberOf(content, question.id), title: question.title, elapsedMs: elapsed }
+      const stat: TimedQuestionStat = { number: displayNumber(content, progress, question.id), title: question.title, elapsedMs: elapsed }
       if (isRight && (fastestRight === null || elapsed < fastestRight.elapsedMs)) fastestRight = stat
       if (slowest === null || elapsed > slowest.elapsedMs) slowest = stat
     }

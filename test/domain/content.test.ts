@@ -23,6 +23,12 @@ describe("quiz content", () => {
     assert.deepStrictEqual(quiz.categories.map((category) => category.title), ["By the docs", "Field notes"])
   })
 
+  it("rejects missing and repeated questions in the content team selection", () => {
+    const [first, second] = raw.contentTeam
+    assert.isTrue(Result.isFailure(decode({ ...raw, contentTeam: [first, second, "missing"] })))
+    assert.isTrue(Result.isFailure(decode({ ...raw, contentTeam: [first, second, first] })))
+  })
+
   it("every question by the docs links to at least one source", () => {
     for (const question of questionsFor(quiz, "documented")) {
       assert.isAbove(question.sources.length, 0, question.id)

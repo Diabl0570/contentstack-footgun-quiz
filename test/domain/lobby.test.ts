@@ -101,6 +101,13 @@ describe("Lobby: host-only commands", () => {
     assert.strictEqual(opened.deadline, T0 + 20_000)
   })
 
+  it("starts the three content team questions in the configured order", () => {
+    const game = given(facts.created(), facts.joined("ada"), facts.configured({ category: "content-team", seconds: 30 }))
+      .when({ _tag: "StartGame", actor: host }, T0)
+      .thenState()!
+    assert.deepStrictEqual(game.questions.map((q) => q.id), [...quiz.contentTeam])
+  })
+
   it("a game starts only once", () => {
     inQuestion().when({ _tag: "StartGame", actor: host }).thenRejected("GameAlreadyStarted")
   })

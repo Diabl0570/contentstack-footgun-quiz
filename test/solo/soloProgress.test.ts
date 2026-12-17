@@ -20,6 +20,25 @@ const all = quiz.questions
 const fieldNotes = questionsFor(quiz, "field-notes")
 const documented = questionsFor(quiz, "documented")
 
+describe("content team edition", () => {
+  it("uses only the three publishing questions and keeps full quiz answers", () => {
+    const original = answer(emptyProgress(), all[0]!.id, all[0]!.answer)
+    let progress = chooseCategory(quiz, original, "content-team")
+    const selected = questionsFor(quiz, progress.category)
+    assert.deepStrictEqual(selected.map((q) => q.id), [
+      "references-do-not-publish", "reference-chain-stops", "release-item-one-locale"
+    ])
+    assert.strictEqual(resumeAt(quiz, progress), selected[0])
+    for (const q of selected) progress = answer(progress, q.id, q.answer, 1000)
+    const result = summarize(quiz, progress)
+    assert.strictEqual(result.right, 3)
+    assert.strictEqual(result.total, 3)
+    assert.isTrue(result.done)
+    assert.strictEqual(result.fastestRight?.number, 1)
+    assert.strictEqual(summarize(quiz, chooseCategory(quiz, progress, "both")).right, 4)
+  })
+})
+
 describe("solo progress: persistence", () => {
   it("restores what it saved", () => {
     let progress = answer(emptyProgress(), all[0]!.id, 1)

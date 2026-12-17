@@ -6,6 +6,10 @@ Play it alone, or host a live game: the questions go on a big screen, and player
 
 ![A solo question after a right answer, with the explanation and the Proof block](docs/screenshots/solo-answered.png)
 
+## Content team edition
+
+Open `/content-team` on the quiz site or choose **Content team** when hosting a live game. It covers publishing a referenced banner, updating a nested offer and which banner appears on the Belgian webshop after a Release publishes to `nl`. Solo answers carry over between selections.
+
 ## The two categories
 
 - **By the docs** includes seven questions backed by Contentstack documentation.

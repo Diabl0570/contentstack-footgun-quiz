@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { CategoryChoice, categoryChoiceLabel } from "../../domain/Content.ts"
+import { CategoryChoice, categoryChoiceLabel, questionsFor } from "../../domain/Content.ts"
 import { SecondsPerQuestion, type Settings } from "../../domain/Lobby.ts"
 import { HostView } from "../../domain/LobbyView.ts"
 import { quiz } from "../../domain/Quiz.ts"
@@ -302,7 +302,7 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
     localeSetup(h, "intro"),
     h.div.class("controls").children(
       h.div.class("control").children(
-        h.span.class("control-label").attr("id", "host-category").children("Category"),
+        h.span.class("control-label").attr("id", "host-category").children("Quiz selection"),
         UiSegmentedControl(h)
           .class("segmented")
           .attr("aria-labelledby", "host-category")
@@ -315,7 +315,7 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
               UiSegmentedControlItem(h).key(choice).class("segment").attr("value", choice).children(
                 categoryChoiceLabel[choice],
                 h.span.class("segment-count").children(
-                  ` ${choice === "both" ? quiz.questions.length : quiz.questions.filter((q) => q.category === choice).length}`
+                  ` ${questionsFor(quiz, choice).length}`
                 )
               )
             )

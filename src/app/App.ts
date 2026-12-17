@@ -57,6 +57,7 @@ export const AppNoDeps = Html.component({
           AppRoute.match(route, {
             Home: () => Home(h, { key: "home" }),
             Solo: (route) => Solo(h, { key: "solo", props: { route } }),
+            SoloContentTeam: (route) => Solo(h, { key: "solo", props: { route } }),
             SoloResults: (route) => Solo(h, { key: "solo", props: { route } }),
             SoloQuestion: (route) => Solo(h, { key: "solo", props: { route } }),
             Host: (route) => {

@@ -133,7 +133,10 @@ export const HomeNoDeps = Html.component({
         h.section.class("mode").attr("aria-labelledby", "mode-solo").children(
           h.h2.attr("id", "mode-solo").children("Play solo"),
           h.p.children("Go at your own pace. Your progress saves on this device."),
-          h.a.attr("href", AppRoute.Solo.href()).class("text-action").children("Start the quiz →")
+          h.div.class("solo-links").children(
+            h.a.attr("href", AppRoute.Solo.href()).class("text-action").children("Start the quiz →"),
+            h.a.attr("href", AppRoute.SoloContentTeam.href()).class("text-action").children("Content team · 3 questions →")
+          )
         ),
         h.section.class("mode").attr("aria-labelledby", "mode-host").children(
           h.h2.attr("id", "mode-host").children("Host a live game"),

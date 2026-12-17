@@ -1,12 +1,13 @@
 import { Effect, Layer, Schema, Stream } from "effect"
 import { Command, Component, Head, Subscription, UiSchema } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { AnswerIndex, CategoryChoice, categoryChoiceLabel, type Question } from "../../domain/Content.ts"
+import { AnswerIndex, CategoryChoice, categoryChoiceLabel, questionsFor, type Question } from "../../domain/Content.ts"
 import { quiz } from "../../domain/Quiz.ts"
 import {
   answer,
   chooseCategory,
   decodeProgress,
+  displayNumber,
   emptyProgress,
   encodeProgress,
   jumpTo,
@@ -150,12 +151,17 @@ export const SoloNoDeps = Html.component({
     LoadedProgress: ($, { stored, durable }) =>
       $.evolve({ loaded: true, durable, progress: () => decodeProgress(quiz, stored) }),
 
-    RequestedResume: ($) =>
-      $.run(
+    RequestedResume: ($) => {
+      const progress = $.props.route._tag === "SoloContentTeam"
+        ? chooseCategory(quiz, $.model.progress, "content-team")
+        : $.model.progress
+      const step = progress === $.model.progress ? $ : $.evolve({ progress: () => progress }).run(save(progress))
+      return step.run(
         AppNavigation.SoloQuestion.replace({
-          params: { number: numberOf(quiz, resumeAt(quiz, $.model.progress).id) }
+          params: { number: numberOf(quiz, resumeAt(quiz, progress).id) }
         }).pipe(Command.asNoop)
-      ),
+      )
+    },
 
     VisitedQuestion: ($, { number }) => {
       const question = questionAt(quiz, number)
@@ -242,7 +248,7 @@ export const SoloNoDeps = Html.component({
     const route = props.route
     const question = questionOf(route)
     return [
-      model.loaded && route._tag === "Solo" &&
+      model.loaded && (route._tag === "Solo" || route._tag === "SoloContentTeam") &&
       Subscription.make("resume", Stream.make(SoloMessage.RequestedResume())),
       model.loaded && route._tag === "SoloQuestion" &&
       Subscription.make("visit", route.params.number, (number) =>
@@ -262,7 +268,7 @@ export const SoloNoDeps = Html.component({
     ]
   },
 
-  head: ({ props }) => {
+  head: ({ props, model }) => {
     const question = questionOf(props.route)
     return [
       Head.title(
@@ -270,7 +276,7 @@ export const SoloNoDeps = Html.component({
           ? "Your results"
           : question === undefined
           ? "Solo"
-          : `Question ${numberOf(quiz, question.id)}: ${question.title}`
+          : `Question ${displayNumber(quiz, model.progress, question.id)}: ${question.title}`
       )
     ]
   },
@@ -283,7 +289,7 @@ export const SoloNoDeps = Html.component({
 
     const categoryControl = h.div.class("controls").children(
       h.div.class("control").children(
-        h.span.class("control-label").attr("id", "category-label").children("Category"),
+        h.span.class("control-label").attr("id", "category-label").children("Quiz selection"),
         UiSegmentedControl(h)
           .class("segmented")
           .attr("aria-labelledby", "category-label")
@@ -299,7 +305,7 @@ export const SoloNoDeps = Html.component({
                 .attr("value", choice)
                 .children(
                   categoryChoiceLabel[choice],
-                  h.span.class("segment-count").children(` ${choice === "both" ? quiz.questions.length : quiz.questions.filter((q) => q.category === choice).length}`)
+                  h.span.class("segment-count").children(` ${questionsFor(quiz, choice).length}`)
                 )
             )
           )
@@ -319,13 +325,13 @@ export const SoloNoDeps = Html.component({
           h.h3.class("nav-topic").children(topic),
           h.ol.class("nav-list").children(
             questions.map((candidate) => {
-              const number = numberOf(quiz, candidate.id)
+              const number = displayNumber(quiz, progress, candidate.id)
               const picked = progress.answers[candidate.id]
               const state = picked === undefined ? "open" : picked === candidate.answer ? "right" : "wrong"
               const current = question?.id === candidate.id
               return h.li.key(candidate.id).children(
                 h.a
-                  .attr("href", AppRoute.SoloQuestion.href({ params: { number } }))
+                  .attr("href", AppRoute.SoloQuestion.href({ params: { number: numberOf(quiz, candidate.id) } }))
                   .attr("aria-current", current ? "page" : undefined)
                   .attr(
                     "aria-label",
@@ -352,7 +358,7 @@ export const SoloNoDeps = Html.component({
       : route._tag === "SoloResults"
       ? resultsCard(h, model)
       : question === undefined
-      ? route._tag === "Solo"
+      ? route._tag === "Solo" || route._tag === "SoloContentTeam"
         ? h.section.class("card").children(h.p.class("muted").children("Opening your last question…"))
         : h.section.class("card").children(
           h.h2.class("question").children("There is no such question."),
@@ -362,7 +368,7 @@ export const SoloNoDeps = Html.component({
 
     return h.div.class("solo").children(
       h.header.class("intro").children(
-        h.h1.children("Solo quiz"),
+        h.h1.children(progress.category === "content-team" ? "Content team quiz" : "Solo quiz"),
         h.p.class("facts").children(
           h.span.children(`${visible.length} questions`),
           h.span.children(`${summarize(quiz, progress).answered} answered`),
@@ -383,7 +389,7 @@ const shareText = (progress: Progress): string =>
   scoreText(
     summarize(quiz, progress),
     categoryChoiceLabel[progress.category],
-    `${globalThis.location?.origin ?? ""}${AppRoute.Solo.href()}`
+    `${globalThis.location?.origin ?? ""}${progress.category === "content-team" ? AppRoute.SoloContentTeam.href() : AppRoute.Solo.href()}`
   )
 
 const groupsOf = (questions: ReadonlyArray<Question>): ReadonlyArray<readonly [string, ReadonlyArray<Question>]> => {
@@ -596,7 +602,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
               h.span.class("sr-only").children(
                 state === "right" ? "Right: " : state === "wrong" ? "Wrong: " : "Not answered: "
               ),
-              h.span.class("qn").children(`Q${number}`),
+              h.span.class("qn").children(`Q${displayNumber(quiz, progress, question.id)}`),
               " ",
               question.title,
               elapsed === undefined ? null : h.span.class("review-time").children(` · ${formatSeconds(elapsed)}`)
@@ -611,7 +617,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
         summary.unanswered.map((question) =>
           h.li.key(question.id).children(
             h.a.attr("href", AppRoute.SoloQuestion.href({ params: { number: numberOf(quiz, question.id) } })).children(
-              `Q${numberOf(quiz, question.id)} ${question.title}`
+              `Q${displayNumber(quiz, progress, question.id)} ${question.title}`
             )
           )
         )

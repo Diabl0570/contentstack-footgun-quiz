@@ -1,5 +1,10 @@
 {
   "localeSetup": "Throughout the quiz, both `nl-be` and `nl-nl` fall back to `nl`, which falls back to `en`. Every Delivery API request uses `include_fallback=true`.",
+  "contentTeam": [
+    "references-do-not-publish",
+    "reference-chain-stops",
+    "release-item-one-locale"
+  ],
   "categories": [
     {
       "id": "documented",
@@ -141,7 +146,7 @@
       "topic": 1,
       "kind": "docs",
       "title": "References do not publish themselves",
-      "prompt": "You save a new hero banner. Then you click Publish on the Homepage, which references that hero. What does the live Homepage show?",
+      "prompt": "The homepage references a hero banner. Both are live. You edit the banner and save your changes. On the homepage, you click Publish. What do visitors see?",
       "options": [
         "The old published hero. A normal publish publishes only the Homepage entry.",
         "The new hero. Publishing a page also publishes its direct references.",
@@ -169,17 +174,17 @@
       "category": "documented",
       "topic": 1,
       "kind": "docs",
-      "title": "The chain-stopping rule",
-      "prompt": "You publish entry A with Publish with References. The chain is A → B → C. B has no changes since its last publish. C has a new draft. What happens to C?",
+      "title": "The homepage promotion",
+      "prompt": "The homepage references a hero banner. The banner references a separate offer entry. All three are live. You change only the offer from 10% off to 20% off and save it. On the homepage, you click Publish with References. What happens to the offer?",
       "options": [
-        "C publishes. The reference scan follows the chain even when B is unchanged.",
-        "C blocks the publish. Its draft must go live before A can be published.",
-        "Nothing. The publish stops at the unchanged B, so C keeps its old version.",
-        "C is queued separately. Its draft goes live after A finishes publishing."
+        "The offer goes live at 20% off because the homepage includes nested references.",
+        "The offer stays at 10% off because the new draft blocks the entire publish.",
+        "The offer stays at 10% off because the publish stops at the unchanged banner.",
+        "The offer goes live at 20% off in a separate job after the homepage publishes."
       ],
       "answer": 2,
-      "explain": "Publish with References starts from the latest unpublished changes and stops at the last published version of a reference. B is already published, so Contentstack skips it and does not look further, and C keeps its old version. Publish B with its references, or publish C directly.",
-      "note": "The depth limit is real: 5 levels by default, and it can depend on your plan. It does not help here, because the publish stops at B.",
+      "explain": "Contentstack sees that the hero banner is already published and unchanged. It skips the banner without checking the offer it references. To put 20% off live, publish the offer directly or use Publish with References on the banner.",
+      "note": "The offer is only two levels deep, well within the default limit of five. The unchanged banner is where the publish stops.",
       "sources": [
         {
           "label": "Publishing stuck, or references didn't publish (References didn't publish)",
@@ -214,15 +219,15 @@
       "topic": 2,
       "kind": "docs",
       "title": "The Belgian webshop",
-      "prompt": "You update the hero banner and add it to a Release for `nl` only. Which banner does the Belgian webshop (`nl-be`) show after the Release publishes the update?",
+      "prompt": "The hero banner hasn’t been localized for Belgium (`nl-be`). You update the Dutch copy and add the banner to a Release that publishes only to `nl`. Which banner does the Belgian webshop show after publication?",
       "options": [
         "The updated banner, since `nl` is the fallback for `nl-be`.",
-        "It depends on whether `nl-be` has its own published banner.",
+        "It depends on whether the banner was already published to `nl-be`.",
         "The previous banner, since the Release only targets `nl`.",
         "It depends on whether `nl-be` has a saved draft of the banner."
       ],
       "answer": 1,
-      "explain": "If the banner has a published `nl-be` version, the Belgian webshop keeps showing it. Otherwise, it shows the updated `nl` banner through fallback. A draft in `nl-be` doesn’t change that. Publishing to one market can change what shoppers see in another.",
+      "explain": "Someone can publish the Dutch banner to `nl-be` without localizing it. If that publication is still live, the Belgian webshop keeps showing that version. Otherwise, it falls back to `nl` and shows the updated banner.",
       "note": "In the Content Management API, an item for an unlocalized entry also carries `entry_locale`, the locale that holds the content. We saw this field on our test stack; the docs do not describe it.",
       "sources": [
         {

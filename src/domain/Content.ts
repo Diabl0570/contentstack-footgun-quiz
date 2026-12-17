@@ -3,8 +3,8 @@ import { Schema } from "effect"
 export const CategoryId = Schema.Literals(["documented", "field-notes"])
 export type CategoryId = typeof CategoryId.Type
 
-/** The categories a player can choose: one of them, or both. */
-export const CategoryChoice = Schema.Literals(["documented", "field-notes", "both"])
+/** A source category, the full quiz or a curated selection. */
+export const CategoryChoice = Schema.Literals(["documented", "field-notes", "both", "content-team"])
 export type CategoryChoice = typeof CategoryChoice.Type
 
 export const ProofKind = Schema.Literals(["docs", "docs-and-observed", "observed", "our-code"])
@@ -47,6 +47,7 @@ export type Category = typeof Category.Type
 
 const QuizContentFields = Schema.Struct({
   localeSetup: NonEmptyText,
+  contentTeam: Schema.Tuple([NonEmptyText, NonEmptyText, NonEmptyText]),
   categories: Schema.Array(Category),
   topics: Schema.Array(NonEmptyText),
   questions: Schema.Array(Question).check(Schema.isMinLength(1))
@@ -62,6 +63,10 @@ export const QuizContent = QuizContentFields.check(
       if (!content.categories.some((category) => category.id === question.category)) {
         return `question "${question.id}" names a missing category`
       }
+    }
+    if (new Set(content.contentTeam).size !== content.contentTeam.length) return "duplicate content team question"
+    for (const id of content.contentTeam) {
+      if (!ids.has(id)) return `missing content team question "${id}"`
     }
     return true
   })
@@ -79,11 +84,15 @@ export const proofKindLabel: Record<ProofKind, string> = {
 export const categoryChoiceLabel: Record<CategoryChoice, string> = {
   documented: "By the docs",
   "field-notes": "Field notes",
-  both: "Both"
+  both: "Full quiz",
+  "content-team": "Content team"
 }
 
 export const questionsFor = (
   content: QuizContent,
   choice: CategoryChoice
-): ReadonlyArray<Question> =>
-  choice === "both" ? content.questions : content.questions.filter((question) => question.category === choice)
+): ReadonlyArray<Question> => {
+  if (choice === "both") return content.questions
+  if (choice === "content-team") return content.contentTeam.map((id) => content.questions.find((q) => q.id === id)!)
+  return content.questions.filter((question) => question.category === choice)
+}

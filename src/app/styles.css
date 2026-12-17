@@ -534,6 +534,7 @@ ui-alert-dialog-content.dialog[data-ending-style] { transition-duration: 140ms; 
   background: transparent; padding: 0; border: 0; color: var(--accent);
   font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
 }
+.solo-links { display: flex; flex-wrap: wrap; column-gap: 1.25rem; }
 .text-action:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 ui-field { display: grid; gap: 0.4rem; }
 ui-field-label { font-weight: 600; }
@@ -961,6 +962,12 @@ ui-segmented-control-item.segment:focus-visible { outline-color: var(--accent); 
   .card { padding: 1rem 0; background: transparent; border: 0; gap: 1rem; }
   .solo { gap: 1rem; }
   .solo .controls { gap: 0.6rem; }
+  ui-segmented-control:is([aria-labelledby="category-label"], [aria-labelledby="host-category"]) {
+    width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  ui-segmented-control:is([aria-labelledby="category-label"], [aria-labelledby="host-category"]) .segment {
+    justify-content: center; padding-inline: 0.2rem; font-size: 0.9rem;
+  }
   .solo .controls .control-label { position: absolute; clip-path: inset(50%); }
   .control { max-width: 100%; }
   ui-segmented-control-item.segment { padding-inline: 0.55rem; }
