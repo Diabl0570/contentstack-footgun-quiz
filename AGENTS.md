@@ -24,7 +24,7 @@ A trivia quiz about Contentstack behaviour that surprises engineers and editors.
 - `pnpm check`: typecheck with the Effect language service (`effect-tsgo`), unit tests, and the forbidden-word check. Run it before every commit.
 - `pnpm dev`: `alchemy dev`. The website is on the URL it prints (port 1338 when 1337 is taken by the Api Worker). No Cloudflare account is needed.
 - `pnpm test:stack`: boots the stack in workerd with Alchemy's test harness and plays one question.
-- `pnpm test:e2e <website url>`: a scripted live game against a running `pnpm dev`. It waits for one 20 s deadline.
+- `pnpm test:e2e <website url>`: a scripted live game against a running `pnpm dev`. It waits for one 45 s deadline.
 - `pnpm run deploy`: `alchemy deploy`, with your own Cloudflare login. Never run it from an agent session. A bare `pnpm deploy` is pnpm's built-in workspace command, not this script.
 
 ## Content rules (public repository)

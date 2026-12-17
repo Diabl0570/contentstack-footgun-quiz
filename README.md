@@ -6,6 +6,10 @@ Play it alone, or host a live game: the questions go on a big screen, and player
 
 ![A solo question after a right answer, with the explanation and the Proof block](docs/screenshots/solo-answered.png)
 
+## Share a quiz
+
+Use `/solo?quiz=documented` for By the docs, `/solo?quiz=field-notes` for Field notes, `/solo?quiz=both` for the Full quiz or `/content-team` for Content team. Question and results links keep the selection. Answers and scores stay in each browser. The host can share the Solo link below the settings or invite players with the lobby code.
+
 ## Content team edition
 
 Open `/content-team` on the quiz site or choose **Content team** when hosting a live game. It covers publishing a referenced banner, updating a nested offer and which banner appears on the Belgian webshop after a Release publishes to `nl`. Solo answers carry over between selections.
@@ -27,7 +31,7 @@ Each answer identifies its source as *Contentstack docs*, *Docs + our test stack
 - After an answer: the verdict (with its `publish_details.status` joke), the explanation, a note, and the Proof block with every source and its quote.
 - Results: score, rank by percentage on the rank ladder, every question with a link back, the unanswered ones, "Copy my score", and "Start over" behind a confirmation.
 
-**Host** (`/host/:code`): create a lobby, show the 5-character join code, pick the category and 20/30/45 seconds per question, and start. The host screen shows the question, a countdown and how many players answered. A question reveals itself at the deadline, when every connected player answered, or when the host reveals it early. The reveal shows the spread of answers, the explanation and the proof. At the end: a podium and the full scoreboard.
+**Host** (`/host/:code`): create a lobby, show the 5-character join code, pick the category and 45, 60 or 90 seconds per question, and start. The host screen shows the question, a countdown and how many players answered. A question reveals itself at the deadline, when every connected player answered, or when the host reveals it early. The reveal shows the spread of answers, the explanation and the proof. At the end: a podium and the full scoreboard.
 
 **Play** (`/play/:code`): join with a name (1–24 characters, unique in the lobby), answer each question once, and see after the reveal whether you were right, your points and your place. A reload reconnects you.
 

@@ -24,7 +24,7 @@ export const normalizeLobbyCode = (input: string): string => input.trim().toUppe
 export const PlayerId = Schema.String.pipe(Schema.brand("PlayerId"))
 export type PlayerId = typeof PlayerId.Type
 
-export const SecondsPerQuestion = Schema.Literals([20, 30, 45])
+export const SecondsPerQuestion = Schema.Literals([45, 60, 90])
 export type SecondsPerQuestion = typeof SecondsPerQuestion.Type
 
 export const Settings = Schema.Struct({
@@ -33,7 +33,7 @@ export const Settings = Schema.Struct({
 })
 export type Settings = typeof Settings.Type
 
-export const defaultSettings: Settings = { category: "both", seconds: 30 }
+export const defaultSettings: Settings = { category: "both", seconds: 45 }
 
 // ---------------------------------------------------------------------------
 // State
@@ -150,7 +150,11 @@ export const LobbyState = Schema.Struct({
   hostNetwork: Schema.NullOr(Schema.String),
   createdAt: Schema.Finite,
   lastActivityAt: Schema.Finite,
-  settings: Settings,
+  // Keep stored lobbies readable after retiring the two shorter timers.
+  settings: Schema.Struct({
+    ...Settings.fields,
+    seconds: Schema.Union([SecondsPerQuestion, Schema.Literal(20).transform(45), Schema.Literal(30).transform(45)])
+  }),
   players: Schema.Array(Player),
   questions: Schema.Array(GameQuestion),
   history: Schema.Array(RoundSummary),
@@ -357,7 +361,7 @@ const switchedOutcomeOf = (
 /** Scores the open question and builds the event that reveals it. */
 const revealEvent = (state: LobbyState, phase: QuestionPhase, reason: RevealReason, now: number): LobbyEvent => {
   const question = state.questions[phase.index]!
-  const limitMs = limitMsOf(state)
+  const limitMs = phase.deadline - phase.startedAt
   const distribution: [number, number, number, number] = [0, 0, 0, 0]
   const results: Record<string, PlayerResult> = {}
   let answeredCount = 0

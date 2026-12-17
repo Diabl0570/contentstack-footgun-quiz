@@ -26,7 +26,7 @@ import {
   SendToLobby,
   ticks
 } from "../live/live.ts"
-import { AppRoute } from "../routes.ts"
+import { AppNavigation, AppRoute, quizHref } from "../routes.ts"
 import { Celebrate } from "../services/Confetti.ts"
 import { ConnectionEvent } from "../services/LobbyConnection.ts"
 import { hostTokenKey, QuizStorage } from "../services/QuizStorage.ts"
@@ -132,7 +132,13 @@ export const HostNoDeps = Html.component({
                 now: message.at,
                 announcement
               })
-              const next = before?._tag === phase._tag ? updated : updated.run(showLiveScreen())
+              const synced = settings?.category === view.settings.category ? updated : updated.run(
+                AppNavigation.Host.replace({
+                  params: { code: $.props.code },
+                  search: { quiz: view.settings.category }
+                }).pipe(Command.asNoop)
+              )
+              const next = before?._tag === phase._tag ? synced : synced.run(showLiveScreen())
               if (phase._tag === "Reveal" && before?._tag === "Question" &&
                 perfectRound(phase.revealed.correctCount, view.standings.length)) {
                 return next.run(Celebrate.make({ intensity: "sweep" }))
@@ -335,12 +341,14 @@ const lobbyScreen = <M extends HostMessage>(h: Html.H<M>, options: {
             UiSegmentedControlIndicator(h).class("segmented-indicator"),
             SECONDS.map((seconds) =>
               UiSegmentedControlItem(h).key(String(seconds)).class("segment").attr("value", String(seconds)).children(
-                `${seconds} s`
+                seconds === 45 ? "45 s" : seconds === 60 ? "1 min" : "1 min 30 s"
               )
             )
           )
       )
     ),
+    h.a.class("text-action").attr("href", quizHref(settings.category)).attr("target", "_blank")
+      .attr("rel", "noopener").children(`Open ${categoryChoiceLabel[settings.category]} in Solo ↗`),
     h.div.children(
       h.h2.class("section-label").children(
         players.length === 0 ? "No players yet" : `${players.length} ${players.length === 1 ? "player" : "players"}`

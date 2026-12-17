@@ -20,7 +20,7 @@ const first = both[0]!
 const second = both[1]!
 const wrong = (answer: number) => (answer + 1) % 4
 
-/** A lobby with two players in the middle of question 1 (30 seconds). */
+/** A lobby with two players in the middle of question 1 (45 seconds). */
 const inQuestion = () =>
   given(facts.created(), facts.joined("ada"), facts.joined("lin")).and({ _tag: "StartGame", actor: host }, T0)
 
@@ -71,7 +71,7 @@ describe("Lobby: host-only commands", () => {
   it("only the host configures, starts, reveals and moves on", () => {
     const lobby = given(facts.created(), facts.joined("ada"))
     lobby
-      .when({ _tag: "Configure", actor: asPlayer("ada"), settings: { category: "documented", seconds: 20 } })
+      .when({ _tag: "Configure", actor: asPlayer("ada"), settings: { category: "documented", seconds: 60 } })
       .thenRejected("NotHost")
     lobby.when({ _tag: "StartGame", actor: asPlayer("ada") }).thenRejected("NotHost")
     const playing = inQuestion()
@@ -89,7 +89,7 @@ describe("Lobby: host-only commands", () => {
   })
 
   it("start picks the questions of the chosen category and opens question 1", () => {
-    const events = given(facts.created(), facts.joined("ada"), facts.configured({ category: "field-notes", seconds: 20 }))
+    const events = given(facts.created(), facts.joined("ada"), facts.configured({ category: "field-notes", seconds: 60 }))
       .when({ _tag: "StartGame", actor: host }, T0)
       .thenEvents("GameStarted", "QuestionStarted")
     const started = events[0] as Extract<LobbyEvent, { _tag: "GameStarted" }>
@@ -98,14 +98,31 @@ describe("Lobby: host-only commands", () => {
       questionsFor(quiz, "field-notes").map((question) => question.id)
     )
     const opened = events[1] as Extract<LobbyEvent, { _tag: "QuestionStarted" }>
-    assert.strictEqual(opened.deadline, T0 + 20_000)
+    assert.strictEqual(opened.deadline, T0 + 60_000)
   })
 
   it("starts the three content team questions in the configured order", () => {
-    const game = given(facts.created(), facts.joined("ada"), facts.configured({ category: "content-team", seconds: 30 }))
+    const game = given(facts.created(), facts.joined("ada"), facts.configured({ category: "content-team", seconds: 90 }))
       .when({ _tag: "StartGame", actor: host }, T0)
       .thenState()!
+    assert.strictEqual(nextAlarmAt(game), T0 + 90_000)
     assert.deepStrictEqual(game.questions.map((q) => q.id), [...quiz.contentTeam])
+  })
+
+  it("upgrades old timers without moving the deadline of an open question", () => {
+    const state = inQuestion().state!
+    if (state.phase._tag !== "Question") return assert.fail("Expected an open question")
+    for (const seconds of [20, 30]) {
+      const deadline = T0 + seconds * 1000
+      const restored = Schema.decodeUnknownSync(LobbyState)({
+        ...state,
+        settings: { ...state.settings, seconds },
+        phase: { ...state.phase, deadline }
+      })
+      assert.strictEqual(restored.settings.seconds, 45)
+      assert.strictEqual(nextAlarmAt(restored), deadline)
+      assert.strictEqual(Schema.encodeSync(LobbyState)(restored).settings.seconds, 45)
+    }
   })
 
   it("a game starts only once", () => {
@@ -135,15 +152,15 @@ describe("Lobby: answering", () => {
     assert.strictEqual(view.me.result?.elapsedMs, 6000)
     assert.strictEqual(view.me.result?.switches, 1)
     assert.strictEqual(view.me.result?.switchedOutcome, "saved")
-    // Scored at the 6 s switch time, not the 2 s first click: 500 + 500 * 0.8
-    assert.strictEqual(view.me.result?.points, 900)
+    // Scored at the 6 s switch time, not the 2 s first click: 500 + round(500 * 39/45)
+    assert.strictEqual(view.me.result?.points, 933)
     assert.strictEqual(view.me.result?.basePoints, 500)
-    assert.strictEqual(view.me.result?.speedBonus, 400)
+    assert.strictEqual(view.me.result?.speedBonus, 433)
   })
 
   it("an answer after the deadline is rejected", () => {
     inQuestion()
-      .when({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: 1 }, T0 + 30_001)
+      .when({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: 1 }, T0 + 45_001)
       .thenRejected("QuestionClosed")
   })
 
@@ -179,7 +196,7 @@ describe("Lobby: answering", () => {
     const finished = given(
       facts.created(),
       facts.joined("ada"),
-      facts.configured({ category: "field-notes", seconds: 20 })
+      facts.configured({ category: "field-notes", seconds: 60 })
     ).and({ _tag: "StartGame", actor: host }, T0)
     const total = questionsFor(quiz, "field-notes").length
     for (let index = 0; index < total; index++) {
@@ -198,10 +215,10 @@ describe("Lobby: scoring", () => {
       .thenState()!
     const ada = state.players.find((player) => player.name === "ada")!
     const lin = state.players.find((player) => player.name === "lin")!
-    // 6 of 30 seconds used: 500 + 500 * 0.8
-    assert.strictEqual(ada.score, 900)
+    // 6 of 45 seconds used: 500 + round(500 * 39/45)
+    assert.strictEqual(ada.score, 933)
     assert.strictEqual(lin.score, 0)
-    assert.strictEqual(lin.answerTimeMs, 30_000)
+    assert.strictEqual(lin.answerTimeMs, 45_000)
   })
 
   it("ties break by the earlier total answer time, then by name", () => {
@@ -266,7 +283,7 @@ describe("Lobby: views", () => {
       facts.created(),
       facts.joined("ada"),
       facts.joined("lin"),
-      facts.configured({ category: "field-notes", seconds: 20 })
+      facts.configured({ category: "field-notes", seconds: 60 })
     ).and({ _tag: "StartGame", actor: host }, T0)
     const qs = questionsFor(quiz, "field-notes")
     for (let index = 0; index < qs.length; index++) {
@@ -373,9 +390,9 @@ describe("Lobby engine with a clock", () => {
       yield* lobby.run({ _tag: "SubmitAnswer", actor: asPlayer("ada"), index: 0, choice: first.answer })
 
       assert.strictEqual((yield* lobby.state)?.phase._tag, "Question")
-      assert.strictEqual(yield* lobby.alarmAt, T0 + 30_000)
+      assert.strictEqual(yield* lobby.alarmAt, T0 + 45_000)
 
-      yield* TestClock.adjust("19 seconds")
+      yield* TestClock.adjust("34 seconds")
       assert.strictEqual((yield* lobby.state)?.phase._tag, "Question")
 
       yield* TestClock.adjust("1 second")
@@ -383,8 +400,8 @@ describe("Lobby engine with a clock", () => {
       assert.strictEqual(state?.phase._tag, "Reveal")
       if (state?.phase._tag !== "Reveal") return
       assert.strictEqual(state.phase.reason, "deadline")
-      // 10 of 30 seconds: 500 + round(500 * 2/3)
-      assert.strictEqual(state.players.find((player) => player.name === "ada")?.score, 833)
+      // 10 of 45 seconds: 500 + round(500 * 35/45)
+      assert.strictEqual(state.players.find((player) => player.name === "ada")?.score, 889)
       assert.strictEqual(state.players.find((player) => player.name === "lin")?.score, 0)
     }))
 

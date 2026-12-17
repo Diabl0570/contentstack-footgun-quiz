@@ -19,7 +19,7 @@ import { type LobbySocket, openLobbySocket } from "../src/protocol/LobbySocket.t
 import type { ServerMessage } from "../src/protocol/Protocol.ts"
 
 const baseUrl = process.argv[2] ?? "http://localhost:1338"
-const SECONDS = 20
+const SECONDS = 45
 
 class CheckFailed extends Error {}
 const check = (condition: unknown, message: string): void => {

@@ -62,8 +62,9 @@ describe("wire protocol", () => {
       "{}",
       JSON.stringify({ _tag: "Answer", questionIndex: 0, choice: 4 }),
       JSON.stringify({ _tag: "Answer", questionIndex: 0.5, choice: 1 }),
-      JSON.stringify({ _tag: "Configure", category: "everything", seconds: 30 }),
-      JSON.stringify({ _tag: "Configure", category: "both", seconds: 31 }),
+      JSON.stringify({ _tag: "Configure", category: "everything", seconds: 45 }),
+      JSON.stringify({ _tag: "Configure", category: "both", seconds: 20 }),
+      JSON.stringify({ _tag: "Configure", category: "both", seconds: 30 }),
       JSON.stringify({ _tag: "Join", name: "x".repeat(201) }),
       JSON.stringify({ _tag: "Shutdown" })
     ]

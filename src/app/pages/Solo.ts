@@ -22,7 +22,7 @@ import {
   summarize,
   visibleQuestions
 } from "../../solo/SoloProgress.ts"
-import { AppNavigation, AppRoute, SoloRoute } from "../routes.ts"
+import { AppNavigation, AppRoute, questionLink, quizHref, SoloRoute } from "../routes.ts"
 import { Celebrate } from "../services/Confetti.ts"
 import { QuizStorage } from "../services/QuizStorage.ts"
 import { formatSeconds } from "../live/live.ts"
@@ -44,8 +44,7 @@ import { answerList, LETTERS, liveRegion, localeSetup, markup, plain, proofBlock
 
 export const SoloMessage = UiSchema.TaggedEnum({
   LoadedProgress: { stored: Schema.NullOr(Schema.String), durable: Schema.Boolean },
-  RequestedResume: {},
-  VisitedQuestion: { number: Schema.Int },
+  VisitedRoute: {},
   TickedTimer: { deltaMs: Schema.Finite },
   PickedAnswer: { choice: AnswerIndex },
   PressedPrevious: {},
@@ -112,10 +111,11 @@ const questionOf = (route: SoloRoute): Question | undefined =>
 
 const save = (progress: Progress) => SaveProgress.make({ text: encodeProgress(progress) })
 
-const goTo = (question: Question) =>
-  AppNavigation.SoloQuestion.push({ params: { number: numberOf(quiz, question.id) } }).pipe(Command.asNoop)
+const goTo = (question: Question, category: CategoryChoice) =>
+  AppNavigation.SoloQuestion.push(questionLink(numberOf(quiz, question.id), category)).pipe(Command.asNoop)
 
-const goToResults = AppNavigation.SoloResults.push().pipe(Command.asNoop)
+const goToResults = (category: CategoryChoice) =>
+  AppNavigation.SoloResults.push({ search: { quiz: category } }).pipe(Command.asNoop)
 
 const ANSWER_KEYS = ["a", "b", "c", "d"].flatMap((letter, choice) => [
   { key: letter, message: SoloMessage.PickedAnswer({ choice }) },
@@ -151,26 +151,27 @@ export const SoloNoDeps = Html.component({
     LoadedProgress: ($, { stored, durable }) =>
       $.evolve({ loaded: true, durable, progress: () => decodeProgress(quiz, stored) }),
 
-    RequestedResume: ($) => {
-      const progress = $.props.route._tag === "SoloContentTeam"
-        ? chooseCategory(quiz, $.model.progress, "content-team")
-        : $.model.progress
-      const step = progress === $.model.progress ? $ : $.evolve({ progress: () => progress }).run(save(progress))
-      return step.run(
-        AppNavigation.SoloQuestion.replace({
-          params: { number: numberOf(quiz, resumeAt(quiz, progress).id) }
-        }).pipe(Command.asNoop)
-      )
-    },
-
-    VisitedQuestion: ($, { number }) => {
-      const question = questionAt(quiz, number)
-      if (question === undefined) return $.model
-      const progress = jumpTo(quiz, $.model.progress, question.id)
-      if (progress.currentId === $.model.progress.currentId && progress.category === $.model.progress.category) {
-        return $.model
+    VisitedRoute: ($) => {
+      const route = $.props.route
+      const previous = $.model.progress
+      const category = route._tag === "SoloContentTeam" ? "content-team" : route.search.quiz ?? previous.category
+      const selected = category === previous.category ? previous : chooseCategory(quiz, previous, category)
+      const question = questionOf(route)
+      const progress = question ? jumpTo(quiz, selected, question.id) : selected
+      const changed = progress.currentId !== previous.currentId || progress.category !== previous.category
+      const step = changed
+        ? $.evolve({ progress: () => progress, copied: "idle", questionElapsedMs: 0 }).run(save(progress))
+        : $
+      if (route._tag === "SoloResults") {
+        return route.search.quiz === category ? step : step.run(
+          AppNavigation.SoloResults.replace({ search: { quiz: category } }).pipe(Command.asNoop)
+        )
       }
-      return $.evolve({ progress: () => progress, copied: "idle", questionElapsedMs: 0 }).run(save(progress))
+      if (route._tag === "SoloQuestion" && (!question || route.search.quiz === progress.category)) return step
+      const target = question ?? resumeAt(quiz, progress)
+      return step.run(AppNavigation.SoloQuestion.replace(
+        questionLink(numberOf(quiz, target.id), progress.category)
+      ).pipe(Command.asNoop))
     },
 
     TickedTimer: ($, { deltaMs }) =>
@@ -196,34 +197,31 @@ export const SoloNoDeps = Html.component({
     PressedPrevious: ($) => {
       const question = questionOf($.props.route)
       const previous = question && neighbour(quiz, $.model.progress, question.id, -1)
-      return previous === undefined ? $.model : $.run(goTo(previous))
+      return previous === undefined ? $.model : $.run(goTo(previous, $.model.progress.category))
     },
 
     PressedNext: ($) => {
       const question = questionOf($.props.route)
       if (question === undefined) return $.model
       const next = neighbour(quiz, $.model.progress, question.id, 1)
-      return $.run(next === undefined ? goToResults : goTo(next))
+      return $.run(next === undefined ? goToResults($.model.progress.category) : goTo(next, $.model.progress.category))
     },
 
     PressedSkip: ($) => {
       const question = questionOf($.props.route)
       const next = nextUnanswered(quiz, $.model.progress, question?.id ?? null)
-      return $.run(next === undefined ? goToResults : goTo(next))
+      return $.run(next === undefined ? goToResults($.model.progress.category) : goTo(next, $.model.progress.category))
     },
 
     ChoseCategory: ($, { category }) => {
       if (category === $.model.progress.category) return $.model
       const progress = chooseCategory(quiz, $.model.progress, category)
-      const step = $.evolve({
-        progress: () => progress,
+      const destination = $.props.route._tag === "SoloResults"
+        ? goToResults(category)
+        : goTo(resumeAt(quiz, progress), category)
+      return $.evolve({
         announcement: `Showing ${visibleQuestions(quiz, progress).length} questions: ${categoryChoiceLabel[category]}.`
-      }).run(save(progress))
-      const question = questionOf($.props.route)
-      const stillVisible = question !== undefined &&
-        visibleQuestions(quiz, progress).some((candidate) => candidate.id === question.id)
-      const target = progress.currentId === null ? undefined : quiz.questions.find((q) => q.id === progress.currentId)
-      return question !== undefined && !stillVisible && target !== undefined ? step.run(goTo(target)) : step
+      }).run(destination)
     },
 
     ConfirmedStartOver: ($) => {
@@ -235,7 +233,7 @@ export const SoloNoDeps = Html.component({
         stamped: null,
         copied: "idle",
         questionElapsedMs: 0
-      }).run(save({ ...progress, currentId: first.id }), goTo(first))
+      }).run(save({ ...progress, currentId: first.id }), goTo(first, progress.category))
     },
 
     ClickedCopyScore: ($) => $.run(CopyScore.make({ text: shareText($.model.progress) })),
@@ -248,11 +246,7 @@ export const SoloNoDeps = Html.component({
     const route = props.route
     const question = questionOf(route)
     return [
-      model.loaded && (route._tag === "Solo" || route._tag === "SoloContentTeam") &&
-      Subscription.make("resume", Stream.make(SoloMessage.RequestedResume())),
-      model.loaded && route._tag === "SoloQuestion" &&
-      Subscription.make("visit", route.params.number, (number) =>
-        Stream.make(SoloMessage.VisitedQuestion({ number }))),
+      model.loaded && Subscription.make("visit", AppRoute.print(route), () => Stream.make(SoloMessage.VisitedRoute())),
       question !== undefined && model.loaded && model.progress.answers[question.id] === undefined &&
       HtmlSubscription.shortcuts(ANSWER_KEYS, { capture: true }),
       question !== undefined && model.loaded && model.progress.answers[question.id] === undefined &&
@@ -331,7 +325,7 @@ export const SoloNoDeps = Html.component({
               const current = question?.id === candidate.id
               return h.li.key(candidate.id).children(
                 h.a
-                  .attr("href", AppRoute.SoloQuestion.href({ params: { number: numberOf(quiz, candidate.id) } }))
+                  .attr("href", AppRoute.SoloQuestion.href(questionLink(numberOf(quiz, candidate.id), progress.category)))
                   .attr("aria-current", current ? "page" : undefined)
                   .attr(
                     "aria-label",
@@ -347,7 +341,7 @@ export const SoloNoDeps = Html.component({
         )
       ),
       h.a
-        .attr("href", AppRoute.SoloResults.href())
+        .attr("href", AppRoute.SoloResults.href({ search: { quiz: progress.category } }))
         .attr("aria-current", route._tag === "SoloResults" ? "page" : undefined)
         .class("nav-results")
         .children("Results")
@@ -389,7 +383,7 @@ const shareText = (progress: Progress): string =>
   scoreText(
     summarize(quiz, progress),
     categoryChoiceLabel[progress.category],
-    `${globalThis.location?.origin ?? ""}${progress.category === "content-team" ? AppRoute.SoloContentTeam.href() : AppRoute.Solo.href()}`
+    `${globalThis.location?.origin ?? ""}${quizHref(progress.category)}`
   )
 
 const groupsOf = (questions: ReadonlyArray<Question>): ReadonlyArray<readonly [string, ReadonlyArray<Question>]> => {
@@ -598,7 +592,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
             h.span.class("mark").attr("aria-hidden", "true").children(
               state === "right" ? "✓" : state === "wrong" ? "✗" : "–"
             ),
-            h.a.attr("href", AppRoute.SoloQuestion.href({ params: { number } })).children(
+            h.a.attr("href", AppRoute.SoloQuestion.href(questionLink(number, progress.category))).children(
               h.span.class("sr-only").children(
                 state === "right" ? "Right: " : state === "wrong" ? "Wrong: " : "Not answered: "
               ),
@@ -616,7 +610,7 @@ const resultsCard = <M extends SoloMessage>(h: Html.H<M>, model: SoloModel) => {
       h.ul.children(
         summary.unanswered.map((question) =>
           h.li.key(question.id).children(
-            h.a.attr("href", AppRoute.SoloQuestion.href({ params: { number: numberOf(quiz, question.id) } })).children(
+            h.a.attr("href", AppRoute.SoloQuestion.href(questionLink(numberOf(quiz, question.id), progress.category))).children(
               `Q${displayNumber(quiz, progress, question.id)} ${question.title}`
             )
           )
